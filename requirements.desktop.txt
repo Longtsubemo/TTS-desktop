@@ -1,0 +1,3 @@
+# Desktop UI plus the direct offline Misaki/Kokoro inference stack.
+-r requirements.misaki-poc.txt
+PySide6==6.10.3

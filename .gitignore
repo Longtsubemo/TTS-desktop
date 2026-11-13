@@ -1,0 +1,14 @@
+.venv*/
+.poc-temp/
+__pycache__/
+*.py[cod]
+artifacts/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+assets/models/*
+!assets/models/README.md
+!assets/models/SHA256SUMS.txt

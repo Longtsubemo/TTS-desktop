@@ -1,0 +1,1 @@
+Hello from a local Windows text to speech proof of concept. This speech is generated on this computer without sending the text to an online service.

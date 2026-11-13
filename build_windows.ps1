@@ -1,0 +1,33 @@
+$ErrorActionPreference = 'Stop'
+$Root = $PSScriptRoot
+$Python = Join-Path $Root '.venv-app\Scripts\python.exe'
+$PyInstaller = Join-Path $Root '.venv-app\Scripts\pyinstaller.exe'
+
+if (-not (Test-Path -LiteralPath $Python)) {
+    throw 'Desktop environment is missing. Follow the Development setup in README.md first.'
+}
+if (-not (Test-Path -LiteralPath $PyInstaller)) {
+    throw 'PyInstaller is missing. Install it with: pip --python .venv-app\Scripts\python.exe install -r requirements.build.txt'
+}
+foreach ($Asset in @(
+    (Join-Path $Root 'assets\models\kokoro-v1.0.onnx'),
+    (Join-Path $Root 'assets\models\voices-v1.0.bin')
+)) {
+    if (-not (Test-Path -LiteralPath $Asset)) {
+        throw "Required offline model asset is missing: $Asset"
+    }
+}
+
+& $PyInstaller --clean --noconfirm --distpath (Join-Path $Root 'dist') --workpath (Join-Path $Root 'build\pyinstaller') (Join-Path $Root 'Lilt.spec')
+if ($LASTEXITCODE -ne 0) {
+    throw "PyInstaller failed with exit code $LASTEXITCODE"
+}
+
+$Bundle = Join-Path $Root 'dist\Lilt'
+Copy-Item -LiteralPath (Join-Path $Root 'THIRD_PARTY_NOTICES.md') -Destination $Bundle -Force
+Copy-Item -LiteralPath (Join-Path $Root 'packaging\README.txt') -Destination $Bundle -Force
+& (Join-Path $Bundle 'Lilt.exe') --verify-bundle
+if ($LASTEXITCODE -ne 0) {
+    throw "The packaged offline inference check failed with exit code $LASTEXITCODE"
+}
+Write-Host "Portable folder ready at $Bundle"

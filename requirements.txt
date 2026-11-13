@@ -1,0 +1,4 @@
+# Windows x64 / Python 3.13 CPU proof of concept. Transitive versions are
+# recorded after installation in requirements.lock.txt.
+kokoro-onnx==0.6.1
+onnxruntime==1.31.0
