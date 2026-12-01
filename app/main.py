@@ -10,7 +10,7 @@ import time
 import zipfile
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QStandardPaths, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtCore import QObject, QStandardPaths, Qt, QThread, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QCloseEvent, QFont
 from PySide6.QtMultimedia import (
     QtAudio,
@@ -136,57 +136,116 @@ def _warm_up_engine() -> None:
 
 
 class LiveStream(QObject):
-    """Plays PCM16 chunks as they arrive while later chunks are still generating."""
+    """Plays PCM16 chunks as they arrive while later chunks are still generating.
 
-    finished = Signal()
+    The QAudioSink lives on its own thread: starting a WASAPI stream blocks for
+    100-400 ms, which froze the UI when it ran on the UI thread. The public
+    methods are called from the UI thread and only queue work to the audio thread.
+    """
 
-    def __init__(self, volume: float, parent: QObject | None = None):
-        super().__init__(parent)
+    finished = Signal()  # all audio played (natural end) or stop() was called
+    _feed = Signal(bytes)
+    _control = Signal(str)
+    _volume = Signal(float)
+
+    def __init__(self, volume: float):
+        super().__init__()
+        self.paused = False
+        self.played_usecs = 0
+        self.error: str | None = None
+        self._initial_volume = volume
+        self._ended = False
+        self._closed = False
+        self._thread = QThread()
+        self.moveToThread(self._thread)
+        self._thread.started.connect(self._open)
+        self._feed.connect(self._on_feed)
+        self._control.connect(self._on_control)
+        self._volume.connect(self._on_volume)
+        self._thread.start()
+
+    # UI-thread API
+    def feed(self, pcm: bytes) -> None:
+        self._feed.emit(pcm)
+
+    def end_input(self) -> None:
+        self._control.emit("end")
+
+    def set_volume(self, volume: float) -> None:
+        self._volume.emit(volume)
+
+    def toggle_pause(self) -> None:
+        self.paused = not self.paused
+        self._control.emit("pause" if self.paused else "resume")
+
+    def stop(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        self._control.emit("stop")
+        self._thread.quit()
+        self._thread.wait(5000)
+        if not self._ended:
+            self._ended = True
+            self.finished.emit()
+
+    # Audio-thread side
+    @Slot()
+    def _open(self) -> None:
         audio_format = QAudioFormat()
         audio_format.setSampleRate(SAMPLE_RATE)
         audio_format.setChannelCount(1)
         audio_format.setSampleFormat(QAudioFormat.SampleFormat.Int16)
-        self.sink = QAudioSink(QMediaDevices.defaultAudioOutput(), audio_format, self)
-        self.sink.setVolume(volume)
+        self.sink = QAudioSink(QMediaDevices.defaultAudioOutput(), audio_format)
+        self.sink.setVolume(self._initial_volume)
         self.pending = bytearray()
         self.input_done = False
-        self.paused = False  # own flag: QAudioSink changes state asynchronously on Windows
         self.device = self.sink.start()
-        self.timer = QTimer(self)
+        if self.sink.error() != QtAudio.Error.NoError:
+            self.error = self.sink.error().name
+        self.timer = QTimer()
         self.timer.setInterval(20)
         self.timer.timeout.connect(self._pump)
         self.timer.start()
 
-    def feed(self, pcm: bytes) -> None:
+    @Slot(bytes)
+    def _on_feed(self, pcm: bytes) -> None:
         self.pending += pcm
         self._pump()
 
-    def end_input(self) -> None:
-        self.input_done = True
+    @Slot(float)
+    def _on_volume(self, volume: float) -> None:
+        self.sink.setVolume(volume)
 
-    def toggle_pause(self) -> None:
-        self.paused = not self.paused
-        if self.paused:
+    @Slot(str)
+    def _on_control(self, command: str) -> None:
+        if command == "end":
+            self.input_done = True
+        elif command == "pause":
             self.sink.suspend()
-        else:
+        elif command == "resume":
             self.sink.resume()
+        elif command == "stop":
+            self._close_sink()
 
-    def stop(self) -> None:
+    def _close_sink(self) -> None:
         if self.timer.isActive():
             self.timer.stop()
             self.sink.stop()
-            self.finished.emit()
 
     def _pump(self) -> None:
-        if self.paused:
+        if not self.timer.isActive() or self.paused:
             return
+        self.played_usecs = self.sink.processedUSecs()
         if self.pending:
             size = min(len(self.pending), self.sink.bytesFree())
             if size > 0:
                 written = self.device.write(bytes(self.pending[:size]))
                 del self.pending[: max(0, written)]
         elif self.input_done and self.sink.state() == QtAudio.State.IdleState:
-            self.stop()
+            self._close_sink()
+            self._ended = True
+            self.finished.emit()
 
 
 class GenerationWorker(QThread):
@@ -547,7 +606,7 @@ class MainWindow(QMainWindow):
         if self.stream is None:
             if QMediaDevices.defaultAudioOutput().isNull():
                 return
-            self.stream = LiveStream(self.volume_slider.value() / 100.0, self)
+            self.stream = LiveStream(self.volume_slider.value() / 100.0)
             self.stream.finished.connect(self._stream_finished)
             self.play_button.setEnabled(True)
             self.stop_button.setEnabled(True)
@@ -559,9 +618,11 @@ class MainWindow(QMainWindow):
             self.stream.stop()
 
     def _stream_finished(self) -> None:
-        if self.stream is not None:
-            self.stream.deleteLater()
-            self.stream = None
+        stream = self.sender()
+        if stream is None or stream is not self.stream:
+            return  # a queued signal from a stream that was already replaced
+        self.stream = None
+        stream.stop()  # joins the audio thread; no-op if stop() sent this signal
         has_preview = self.player.source().isLocalFile()
         self.play_button.setEnabled(has_preview)
         self.stop_button.setEnabled(has_preview)
@@ -574,7 +635,7 @@ class MainWindow(QMainWindow):
     def _volume_changed(self, value: int) -> None:
         self.audio_output.setVolume(value / 100.0)
         if self.stream is not None:
-            self.stream.sink.setVolume(value / 100.0)
+            self.stream.set_volume(value / 100.0)
 
     def _generation_succeeded(self, result: dict[str, object]) -> None:
         if self.stream is not None:
@@ -710,9 +771,9 @@ def main() -> int:
             if not QMediaDevices.defaultAudioOutput().isNull():
                 stream = LiveStream(0.0)
                 stream.feed(bytes(4800))
-                if stream.sink.error() != QtAudio.Error.NoError:
-                    raise RuntimeError(f"Live streaming audio failed: {stream.sink.error()}")
-                stream.stop()
+                stream.stop()  # waits for the audio thread, so error is set by now
+                if stream.error is not None:
+                    raise RuntimeError(f"Live streaming audio failed: {stream.error}")
         return 0
 
     app = QApplication(sys.argv)

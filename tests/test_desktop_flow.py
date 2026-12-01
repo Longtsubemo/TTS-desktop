@@ -191,7 +191,7 @@ class DesktopFlowTest(unittest.TestCase):
 
                 def done(result) -> None:
                     # Audio the sink has already consumed while generation ran.
-                    played_before_done.append(window.stream.sink.processedUSecs())
+                    played_before_done.append(window.stream.played_usecs)
                     outcome.update(result=result)
                     loop.quit()
 
