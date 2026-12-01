@@ -38,15 +38,17 @@ Zip of the trimmed folder (`dist/Lilt-windows-x64.zip`, Python `shutil.make_arch
 
 ## What was removed, and why it is safe
 
-| Removed | Saved (approx., from the before/after listing) | Why the app does not need it |
+Per-rule bytes are summed from PyInstaller's pre-filter `Analysis-00.toc`. Together they account for 160.5 MB of the measured 160,663,349-byte drop; the remainder comes from excluding `PySide6.QtMultimediaWidgets` at analysis time and a slightly different launcher size.
+
+| Removed | Bytes saved (files) | Why the app does not need it |
 |---|---:|---|
-| Cython sources (`*.cpp`, `*.c`, `*.pyx`, `*.pxd`) shipped by spaCy and thinc | ~86 MB (153 files) | Compiled `.pyd` modules are what runs; sources are never read. |
-| Software OpenGL (`opengl32sw.dll`) | 20.6 MB | The UI is Qt Widgets, which does not use OpenGL. |
-| Qt Quick / QML / Pdf / VirtualKeyboard / OpenGL / Svg / MultimediaWidgets DLLs | ~27 MB | Only loaded by the plugins below, never by the app. |
-| Qt plugins: image formats, icon engines, input contexts, TLS, network information, generic, the unused platform plugins, the Windows Media Foundation media plugin | ~6 MB | The app shows no images, makes no network or TLS connections, and uses the FFmpeg media backend. |
-| Qt translations | ~4 MB | The UI is English only. |
-| Qt's OpenSSL (`libcrypto-3-x64.dll`, `libssl-3-x64.dll`) | ~6.8 MB | Only used by the removed Qt TLS plugin. Python's own OpenSSL stays because spaCy imports `ssl`. |
-| 26 non-English voices from `voices-v1.0.bin` | 13.6 MB | The app only offers the 28 `af/am/bf/bm` voices. |
+| Cython sources (`*.cpp`, `*.c`, `*.pyx`, `*.pxd`) shipped by spaCy and thinc | 86,347,490 (153) | Compiled `.pyd` modules are what runs; sources are never read. |
+| Software OpenGL (`opengl32sw.dll`) | 20,639,544 (1) | The UI is Qt Widgets, which does not use OpenGL. |
+| Qt Quick / QML / Pdf / VirtualKeyboard / OpenGL / Svg / MultimediaWidgets DLLs | 21,648,120 (9) | Only loaded by the plugins below, never by the app. |
+| Qt plugins: image formats, icon engines, input contexts, TLS, network information, generic, the unused platform plugins, the Windows Media Foundation media plugin | 4,397,464 (21) | The app shows no images, makes no network or TLS connections, and uses the FFmpeg media backend. |
+| Qt translations | 7,025,989 (124) | The UI is English only. |
+| Qt's OpenSSL (`libcrypto-3-x64.dll`, `libssl-3-x64.dll`) | 6,817,592 (2) | Only used by the removed Qt TLS plugin. Python's own OpenSSL stays because spaCy imports `ssl`. |
+| 26 non-English voices from `voices-v1.0.bin` | 13,584,714 (voice pack 28,214,398 → 14,629,684) | The app only offers the 28 `af/am/bf/bm` voices. |
 
 **Kept on purpose:** the FFmpeg media backend (~19 MB). With the Windows Media Foundation backend, a seek issued right after play/pause was dropped while the media was still loading, and the existing desktop test failed. The full `en_core_web_sm` pipeline also stays, because the vendored Misaki code loads all of it (only `tok2vec` and `tagger` are enabled).
 
