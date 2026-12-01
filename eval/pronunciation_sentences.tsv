@@ -1,0 +1,101 @@
+id	category	text
+p01	plain	The morning train was quiet, and most people read their books.
+p02	plain	Please close the window before the rain comes in.
+p03	plain	She painted the fence a bright shade of yellow last weekend.
+p04	plain	Our neighbor grows tomatoes, peppers, and beans in his garden.
+p05	plain	The library will be closed for repairs until further notice.
+p06	plain	He forgot his umbrella, so he waited under the bridge.
+p07	plain	A strong wind knocked several branches onto the road.
+p08	plain	The children laughed when the puppy chased its own tail.
+p09	plain	We need to buy milk, bread, and a dozen eggs.
+p10	plain	The museum opens a new exhibit about ancient ships.
+p11	plain	Thank you for your patience while we fix the problem.
+p12	plain	The river was calm, but the current was still dangerous.
+p13	plain	Could you send me the report before the meeting?
+p14	plain	The old clock in the hallway stopped working years ago.
+p15	plain	Fresh snow covered the mountains overnight.
+p16	plain	He practiced the piano every evening after dinner.
+p17	plain	The pilot announced that we would land a little early.
+p18	plain	Turn left at the bakery and walk two more blocks.
+p19	plain	The scientists measured the temperature of the lake.
+p20	plain	I would rather walk than wait for the next bus.
+n01	numbers	There are 12 apples in the basket.
+n02	numbers	The stadium holds 45,000 people.
+n03	numbers	She finished the race in 3rd place.
+n04	numbers	Only 7 of the 30 students passed the test.
+n05	numbers	The bridge is 1,250 meters long.
+n06	numbers	He scored 98 points in the final game.
+n07	numbers	The recipe needs 2.5 cups of flour.
+n08	numbers	The town has a population of 18,342.
+n09	numbers	About 60 percent of voters agreed.
+n10	numbers	The package weighs 4.75 kilograms.
+n11	numbers	Room 214 is on the second floor.
+n12	numbers	The company hired 1,000 new workers.
+n13	numbers	We drove 350 miles on the first day.
+n14	numbers	This is the 21st time I have asked.
+n15	numbers	The answer is 0.5, not 5.
+d01	dates	The contract starts on 10/17/2026.
+d02	dates	Her birthday is March 3, 1998.
+d03	dates	The report is due 2026-01-15.
+d04	dates	The festival begins on July 4th, 2027.
+d05	dates	We moved here on 12/1/2019.
+d06	dates	The museum reopened on September 21, 2024.
+d07	dates	The deadline was moved to 2025-11-30.
+d08	dates	He was born on February 29, 2000.
+d09	dates	The library closed on 6/15/2023.
+d10	dates	Classes resume on January 8th, 2026.
+d11	dates	The treaty was signed on November 11, 1918.
+d12	dates	The update ships on 2026-04-02.
+t01	times	The meeting starts at 9:30.
+t02	times	Doors open at 7:15 PM.
+t03	times	The store closes at 10:00 PM.
+t04	times	My alarm goes off at 6:05 a.m. every day.
+t05	times	The last bus leaves at 23:45.
+t06	times	Lunch is served at 12:30 p.m.
+t07	times	The flight lands at 4:50 AM.
+t08	times	Call me back at 2:00.
+t09	times	The movie begins at 8:20 tonight.
+t10	times	The shift ends at 17:00.
+c01	currency	The ticket costs $12.50.
+c02	currency	She paid $300 for the bicycle.
+c03	currency	A coffee here is $4.
+c04	currency	The repair bill came to $1,200.
+c05	currency	He found $0.75 under the couch.
+c06	currency	The house sold for $450,000.
+c07	currency	Lunch for two was $27.80.
+c08	currency	The fee rose from $15 to $20.
+m01	names	Maria and David met in Chicago.
+m02	names	Professor Chen teaches physics at the university.
+m03	names	We flew from London to Tokyo last spring.
+m04	names	Sarah Johnson won the election in Ohio.
+m05	names	The Amazon River flows through Brazil.
+m06	names	Michael visited his aunt in Philadelphia.
+m07	names	Elizabeth wrote a letter to her friend in Paris.
+m08	names	The Pacific Ocean is larger than the Atlantic.
+m09	names	Anna bought a ticket to San Francisco.
+m10	names	The team from Barcelona played in Munich.
+m11	names	Kevin and Priya started a company in Seattle.
+m12	names	Shakespeare was born in Stratford.
+m13	names	Mount Everest lies on the border of Nepal and China.
+m14	names	Lucas moved to Toronto for a new job.
+m15	names	Grace read a poem by Emily Dickinson.
+a01	abbreviations	Dr. Smith will see you now.
+a02	abbreviations	Mr. Brown and Mrs. Green arrived early.
+a03	abbreviations	The NASA launch was delayed.
+a04	abbreviations	Bring fruit, bread, cheese, etc.
+a05	abbreviations	The FBI opened an investigation.
+a06	abbreviations	The meeting is at the UN headquarters.
+a07	abbreviations	She works for the BBC in London.
+a08	abbreviations	Please reply ASAP.
+a09	abbreviations	The USB cable is in the drawer.
+a10	abbreviations	The CEO spoke to the press.
+a11	abbreviations	It was Brazil vs. Argentina in the final.
+a12	abbreviations	Ms. Lee is the new principal.
+x01	mixed	On 10/17/2026 at 3:45 PM, Dr. Smith paid $12.50.
+x02	mixed	Flight 207 to Boston leaves at 6:10 AM on March 2, 2026.
+x03	mixed	The CEO said revenue grew 15 percent to $2,400,000.
+x04	mixed	Mr. Patel bought 3 tickets for $45 each on 2026-05-09.
+x05	mixed	At 9:00, about 250 people waited outside the BBC studio.
+x06	mixed	Sarah ran 5 miles in 42 minutes on July 4th, 2025.
+x07	mixed	The 2nd meeting with Dr. Chen is at 11:15 a.m.
+x08	mixed	Room 12 costs $89 per night until 12/31/2026.
