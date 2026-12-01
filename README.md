@@ -15,7 +15,7 @@ Lilt is an offline Windows text-to-speech desktop prototype. It turns English te
 
 ## Current limitations
 
-- English only; one render is limited to 510 phonemes. Long text is not chunked.
+- English only. Long text is split into sentence chunks of up to 510 phonemes (long sentences break at commas, then between words) and joined with a 0.15 s pause.
 - The model and voice pack are large downloads and are not stored in this Git repository. Follow [SETUP.md](SETUP.md) to get them.
 - There is no installer. Clean-machine startup, playback, and export still need verification.
 - Licensing and speaker-provenance work remains before commercial distribution. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [the model notes](assets/models/README.md).
