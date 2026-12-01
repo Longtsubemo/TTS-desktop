@@ -26,6 +26,12 @@ from app.main import MainWindow
 from engine.poc.generate_misaki import generate_to_wav
 
 
+MODEL_ASSETS = (ROOT / "assets/models/kokoro-v1.0.onnx").is_file() and (
+    ROOT / "assets/models/voices-v1.0.bin"
+).is_file()
+needs_model = unittest.skipUnless(MODEL_ASSETS, "needs the local Kokoro model and voice pack")
+
+
 class DesktopFlowTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -33,6 +39,7 @@ class DesktopFlowTest(unittest.TestCase):
         cls.qt_app.setOrganizationName("Lilt Test")
         cls.qt_app.setApplicationName("Lilt Test")
 
+    @needs_model
     def test_generate_preview_and_export_wav_without_blocking_ui(self) -> None:
         self.assertTrue((ROOT / "assets/models/kokoro-v1.0.onnx").is_file())
         self.assertTrue((ROOT / "assets/models/voices-v1.0.bin").is_file())
@@ -159,6 +166,7 @@ class DesktopFlowTest(unittest.TestCase):
                 window.close()
                 warning_patch.stop()
 
+    @needs_model
     @unittest.skipIf(
         QMediaDevices.defaultAudioOutput().isNull(), "needs an audio output device"
     )
@@ -219,6 +227,7 @@ class DesktopFlowTest(unittest.TestCase):
                 window.close()
                 warning_patch.stop()
 
+    @needs_model
     @unittest.skipIf(
         QMediaDevices.defaultAudioOutput().isNull(), "needs an audio output device"
     )
@@ -275,6 +284,7 @@ class DesktopFlowTest(unittest.TestCase):
                 finally:
                     window.close()
 
+    @needs_model
     def test_unsupported_pronunciation_is_shown_as_a_desktop_error(self) -> None:
         with tempfile.TemporaryDirectory(prefix="lilt-unknown-word-") as temp_dir:
             preview_path = Path(temp_dir) / "preview.wav"
