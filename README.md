@@ -8,6 +8,7 @@ Lilt is an offline Windows text-to-speech desktop prototype. It turns English te
 
 - PySide6 desktop interface with English voice selection and speaking-speed control.
 - Offline generation through ONNX Runtime on CPU.
+- Streaming preview: the first sentence starts playing while later sentences are still generating.
 - WAV preview with play, pause, stop, seek, and volume controls.
 - WAV export through a Save dialog.
 - Offline expansion of common clock times and date formats.

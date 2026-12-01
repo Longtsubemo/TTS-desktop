@@ -9,9 +9,16 @@ import threading
 import zipfile
 from pathlib import Path
 
-from PySide6.QtCore import QStandardPaths, Qt, QThread, QUrl, Signal
+from PySide6.QtCore import QObject, QStandardPaths, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QCloseEvent, QFont
-from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
+from PySide6.QtMultimedia import (
+    QtAudio,
+    QAudioFormat,
+    QAudioOutput,
+    QAudioSink,
+    QMediaDevices,
+    QMediaPlayer,
+)
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -34,6 +41,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 MODEL_PATH = ROOT / "assets" / "models" / "kokoro-v1.0.onnx"
 VOICES_PATH = ROOT / "assets" / "models" / "voices-v1.0.bin"
+SAMPLE_RATE = 24_000  # Kokoro output rate; matches engine.poc.generate_misaki.SAMPLE_RATE.
 STYLE = """
 QWidget {
     color: #222735;
@@ -126,8 +134,63 @@ def _warm_up_engine() -> None:
         pass
 
 
+class LiveStream(QObject):
+    """Plays PCM16 chunks as they arrive while later chunks are still generating."""
+
+    finished = Signal()
+
+    def __init__(self, volume: float, parent: QObject | None = None):
+        super().__init__(parent)
+        audio_format = QAudioFormat()
+        audio_format.setSampleRate(SAMPLE_RATE)
+        audio_format.setChannelCount(1)
+        audio_format.setSampleFormat(QAudioFormat.SampleFormat.Int16)
+        self.sink = QAudioSink(QMediaDevices.defaultAudioOutput(), audio_format, self)
+        self.sink.setVolume(volume)
+        self.pending = bytearray()
+        self.input_done = False
+        self.paused = False  # own flag: QAudioSink changes state asynchronously on Windows
+        self.device = self.sink.start()
+        self.timer = QTimer(self)
+        self.timer.setInterval(20)
+        self.timer.timeout.connect(self._pump)
+        self.timer.start()
+
+    def feed(self, pcm: bytes) -> None:
+        self.pending += pcm
+        self._pump()
+
+    def end_input(self) -> None:
+        self.input_done = True
+
+    def toggle_pause(self) -> None:
+        self.paused = not self.paused
+        if self.paused:
+            self.sink.suspend()
+        else:
+            self.sink.resume()
+
+    def stop(self) -> None:
+        if self.timer.isActive():
+            self.timer.stop()
+            self.sink.stop()
+            self.finished.emit()
+
+    def _pump(self) -> None:
+        if self.paused:
+            return
+        if self.pending:
+            size = min(len(self.pending), self.sink.bytesFree())
+            if size > 0:
+                written = self.device.write(bytes(self.pending[:size]))
+                del self.pending[: max(0, written)]
+        elif self.input_done and self.sink.state() == QtAudio.State.IdleState:
+            self.stop()
+
+
 class GenerationWorker(QThread):
     progress = Signal(str)
+    chunk_ready = Signal(bytes)
     succeeded = Signal(object)
     failed = Signal(str)
 
@@ -140,7 +203,7 @@ class GenerationWorker(QThread):
 
     def run(self) -> None:
         try:
-            from engine.poc.generate_misaki import generate_to_wav
+            from engine.poc.generate_misaki import generate_to_wav, to_pcm16
 
             result = generate_to_wav(
                 text=self.text,
@@ -150,6 +213,7 @@ class GenerationWorker(QThread):
                 model_path=MODEL_PATH,
                 voices_path=VOICES_PATH,
                 progress=self.progress.emit,
+                on_chunk=lambda audio: self.chunk_ready.emit(to_pcm16(audio).tobytes()),
             )
         except Exception as exc:
             self.failed.emit(str(exc))
@@ -162,6 +226,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.preview_path = preview_path
         self.worker: GenerationWorker | None = None
+        self.stream: LiveStream | None = None
         self.scrubbing = False
         self.voice_ids = voice_names(VOICES_PATH)
         self.assets_ready = MODEL_PATH.is_file() and VOICES_PATH.is_file() and bool(self.voice_ids)
@@ -400,7 +465,7 @@ class MainWindow(QMainWindow):
         self.play_button.clicked.connect(self._toggle_playback)
         self.stop_button = QPushButton("Stop")
         self.stop_button.setEnabled(False)
-        self.stop_button.clicked.connect(self.player.stop)
+        self.stop_button.clicked.connect(self._stop_playback)
         self.seek_slider = QSlider(Qt.Orientation.Horizontal)
         self.seek_slider.setRange(0, 0)
         self.seek_slider.setEnabled(False)
@@ -413,9 +478,7 @@ class MainWindow(QMainWindow):
         self.volume_slider.setRange(0, 100)
         self.volume_slider.setValue(82)
         self.volume_slider.setFixedWidth(76)
-        self.volume_slider.valueChanged.connect(
-            lambda value: self.audio_output.setVolume(value / 100.0)
-        )
+        self.volume_slider.valueChanged.connect(self._volume_changed)
         self.save_button = QPushButton("Save WAV")
         self.save_button.setEnabled(False)
         self.save_button.clicked.connect(self._save_wav)
@@ -456,6 +519,7 @@ class MainWindow(QMainWindow):
             self._set_status("Add the local model and voice files under assets/models first.", error=True)
             return
 
+        self._stop_stream()
         self.player.stop()
         self.player.setSource(QUrl())
         self.play_button.setEnabled(False)
@@ -471,13 +535,49 @@ class MainWindow(QMainWindow):
             output=self.preview_path,
         )
         self.worker.progress.connect(self._set_status)
+        self.worker.chunk_ready.connect(self._play_chunk)
         self.worker.succeeded.connect(self._generation_succeeded)
         self.worker.failed.connect(self._generation_failed)
         self.worker.finished.connect(self._worker_finished)
         self.worker.start()
         self._refresh_generate_state()
 
+    def _play_chunk(self, pcm: bytes) -> None:
+        if self.stream is None:
+            if QMediaDevices.defaultAudioOutput().isNull():
+                return
+            self.stream = LiveStream(self.volume_slider.value() / 100.0, self)
+            self.stream.finished.connect(self._stream_finished)
+            self.play_button.setEnabled(True)
+            self.stop_button.setEnabled(True)
+            self._refresh_play_button()
+        self.stream.feed(pcm)
+
+    def _stop_stream(self) -> None:
+        if self.stream is not None:
+            self.stream.stop()
+
+    def _stream_finished(self) -> None:
+        if self.stream is not None:
+            self.stream.deleteLater()
+            self.stream = None
+        has_preview = self.player.source().isLocalFile()
+        self.play_button.setEnabled(has_preview)
+        self.stop_button.setEnabled(has_preview)
+        self._refresh_play_button()
+
+    def _stop_playback(self) -> None:
+        self._stop_stream()
+        self.player.stop()
+
+    def _volume_changed(self, value: int) -> None:
+        self.audio_output.setVolume(value / 100.0)
+        if self.stream is not None:
+            self.stream.sink.setVolume(value / 100.0)
+
     def _generation_succeeded(self, result: dict[str, object]) -> None:
+        if self.stream is not None:
+            self.stream.end_input()
         self.player.setSource(QUrl.fromLocalFile(str(result["path"])))
         self.play_button.setEnabled(True)
         self.stop_button.setEnabled(True)
@@ -486,6 +586,7 @@ class MainWindow(QMainWindow):
         self._set_status(f"Ready · {format_time(int(float(result['duration']) * 1000))} of audio created locally.")
 
     def _generation_failed(self, message: str) -> None:
+        self._stop_stream()
         self._set_status(message, error=True)
         QMessageBox.warning(self, "Could not create audio", message)
 
@@ -494,17 +595,25 @@ class MainWindow(QMainWindow):
         self._refresh_generate_state()
 
     def _toggle_playback(self) -> None:
+        if self.stream is not None:
+            self.stream.toggle_pause()
+            self._refresh_play_button()
+            return
         state = self.player.playbackState()
         if state == QMediaPlayer.PlaybackState.PlayingState:
             self.player.pause()
         else:
             self.player.play()
 
-    def _playback_state_changed(self, state: QMediaPlayer.PlaybackState) -> None:
-        if state == QMediaPlayer.PlaybackState.PlayingState:
-            self.play_button.setText("Ⅱ")
+    def _playback_state_changed(self, _state: QMediaPlayer.PlaybackState) -> None:
+        self._refresh_play_button()
+
+    def _refresh_play_button(self) -> None:
+        if self.stream is not None:
+            playing = not self.stream.paused
         else:
-            self.play_button.setText("▶")
+            playing = self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
+        self.play_button.setText("Ⅱ" if playing else "▶")
 
     def _position_changed(self, position: int) -> None:
         if not self.scrubbing:
@@ -522,7 +631,13 @@ class MainWindow(QMainWindow):
         self.scrubbing = True
 
     def _finish_scrubbing(self) -> None:
+        streaming = self.stream is not None
+        if streaming:
+            # Seeking hands the rest of the preview over to the full-WAV player.
+            self._stop_stream()
         self.player.setPosition(self.seek_slider.value())
+        if streaming:
+            self.player.play()
         self.scrubbing = False
 
     def _save_wav(self) -> None:
@@ -555,6 +670,7 @@ class MainWindow(QMainWindow):
             self._set_status("Please wait for the current render to finish before closing.")
             event.ignore()
             return
+        self._stop_stream()
         self.player.stop()
         self.player.setSource(QUrl())
         event.accept()
