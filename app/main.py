@@ -5,6 +5,7 @@ from __future__ import annotations
 import shutil
 import sys
 import tempfile
+import threading
 import zipfile
 from pathlib import Path
 
@@ -116,6 +117,15 @@ def format_time(milliseconds: int) -> str:
     return f"{seconds // 60:02d}:{seconds % 60:02d}"
 
 
+def _warm_up_engine() -> None:
+    try:
+        from engine.poc.generate_misaki import warm_up
+
+        warm_up(MODEL_PATH)
+    except Exception:  # noqa: BLE001 - the first render reports the real error
+        pass
+
+
 class GenerationWorker(QThread):
     progress = Signal(str)
     succeeded = Signal(object)
@@ -171,7 +181,10 @@ class MainWindow(QMainWindow):
 
         self._build_ui()
         self._refresh_generate_state()
-        if not self.assets_ready:
+        if self.assets_ready:
+            # Daemon thread, not QThread: it may outlive this window and must not block exit.
+            threading.Thread(target=_warm_up_engine, name="lilt-warm-up", daemon=True).start()
+        else:
             self._set_status(
                 "Local model or voice files are missing from assets/models.",
                 error=True,

@@ -6,6 +6,7 @@ import argparse
 import json
 import re
 import sys
+import threading
 import time
 import wave
 from pathlib import Path
@@ -87,6 +88,43 @@ def _fit(text: str, limit: int) -> list[str]:
     return [chunk for piece in pieces for chunk in _fit(piece, limit)]
 
 
+_cache_lock = threading.Lock()
+_sessions: dict[Path, tuple[ort.InferenceSession, dict[str, int]]] = {}
+_g2p = None
+
+
+def _get_g2p():
+    """Return the shared English G2P, building it (and loading spaCy) once."""
+    global _g2p
+    with _cache_lock:
+        if _g2p is None:
+            if str(VENDOR) not in sys.path:
+                sys.path.insert(0, str(VENDOR))
+            from misaki import en  # noqa: PLC0415 - use the bundled English-only subset
+
+            _g2p = en.G2P(trf=False, british=False, fallback=StrictOfflineFallback())
+        return _g2p
+
+
+def load_session(model_path: Path = MODEL) -> tuple[ort.InferenceSession, dict[str, int]]:
+    """Return the cached CPU session and phoneme vocabulary for a model file."""
+    key = Path(model_path).resolve()
+    with _cache_lock:
+        if key not in _sessions:
+            session = ort.InferenceSession(str(key), providers=["CPUExecutionProvider"])
+            embedded_config = session.get_modelmeta().custom_metadata_map.get(VOCAB_METADATA_KEY)
+            if not embedded_config:
+                raise RuntimeError(f"Model has no {VOCAB_METADATA_KEY!r} vocabulary metadata.")
+            _sessions[key] = (session, json.loads(embedded_config)["vocab"])
+        return _sessions[key]
+
+
+def warm_up(model_path: Path = MODEL) -> None:
+    """Load the pronunciation pipeline and speech model ahead of the first render."""
+    _get_g2p()
+    load_session(model_path)
+
+
 def available_voices(voices_path: Path = VOICES) -> list[str]:
     """Return the supported English Kokoro voice IDs in the local voice pack."""
     if not voices_path.is_file():
@@ -146,16 +184,13 @@ def generate_to_wav(
         if progress:
             progress(message)
 
-    if str(VENDOR) not in sys.path:
-        sys.path.insert(0, str(VENDOR))
     if str(ROOT) not in sys.path:
         sys.path.insert(0, str(ROOT))
-    from misaki import en  # noqa: PLC0415 - use the bundled English-only subset
     from engine.poc.text_normalizer import normalize_english_text
 
     report("Preparing pronunciation")
     g2p_started = time.perf_counter()
-    g2p = en.G2P(trf=False, british=False, fallback=StrictOfflineFallback())
+    g2p = _get_g2p()
     normalized_text = normalize_english_text(text)
     phonemes, _ = g2p(normalized_text)
     if g2p.unk in phonemes:
@@ -171,15 +206,8 @@ def generate_to_wav(
 
     report("Loading the local speech model")
     model_started = time.perf_counter()
-    session = ort.InferenceSession(
-        str(model_path), providers=["CPUExecutionProvider"]
-    )
+    session, vocab = load_session(model_path)
     model_loaded = time.perf_counter()
-    metadata = session.get_modelmeta().custom_metadata_map
-    embedded_config = metadata.get(VOCAB_METADATA_KEY)
-    if not embedded_config:
-        raise RuntimeError(f"Model has no {VOCAB_METADATA_KEY!r} vocabulary metadata.")
-    vocab = json.loads(embedded_config)["vocab"]
     missing = sorted(set(phonemes) - vocab.keys())
     if missing:
         raise ValueError(f"English phonemes missing from the model vocabulary: {missing!r}")
