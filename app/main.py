@@ -6,6 +6,7 @@ import shutil
 import sys
 import tempfile
 import threading
+import time
 import zipfile
 from pathlib import Path
 
@@ -691,6 +692,27 @@ def main() -> int:
             )
             if result["providers"] != ["CPUExecutionProvider"] or result["frames"] <= 0:
                 raise RuntimeError("Packaged inference did not produce a CPU WAV preview.")
+            if len(voice_names(VOICES_PATH)) != 28:
+                raise RuntimeError("The packaged voice pack does not hold the 28 English voices.")
+
+            # The bundle leaves out unused Qt plugins: check that the
+            # preview player's media backend can still open the WAV.
+            app = QApplication(sys.argv[:1])
+            player = QMediaPlayer()
+            player.setSource(QUrl.fromLocalFile(str(result["path"])))
+            deadline = time.monotonic() + 10
+            while player.duration() <= 0 and time.monotonic() < deadline:
+                app.processEvents()
+                time.sleep(0.01)
+            if player.duration() <= 0:
+                raise RuntimeError(f"The media backend could not open the WAV: {player.errorString()}")
+            player.setSource(QUrl())
+            if not QMediaDevices.defaultAudioOutput().isNull():
+                stream = LiveStream(0.0)
+                stream.feed(bytes(4800))
+                if stream.sink.error() != QtAudio.Error.NoError:
+                    raise RuntimeError(f"Live streaming audio failed: {stream.sink.error()}")
+                stream.stop()
         return 0
 
     app = QApplication(sys.argv)

@@ -31,3 +31,10 @@ if ($LASTEXITCODE -ne 0) {
     throw "The packaged offline inference check failed with exit code $LASTEXITCODE"
 }
 Write-Host "Portable folder ready at $Bundle"
+
+$Zip = Join-Path $Root 'dist\Lilt-windows-x64.zip'
+& $Python -c "import shutil, sys; shutil.make_archive(sys.argv[1][:-4], 'zip', sys.argv[2], 'Lilt')" $Zip (Join-Path $Root 'dist')
+if ($LASTEXITCODE -ne 0) {
+    throw "Creating $Zip failed with exit code $LASTEXITCODE"
+}
+Write-Host ("Zip ready at {0} ({1:N0} bytes)" -f $Zip, (Get-Item -LiteralPath $Zip).Length)

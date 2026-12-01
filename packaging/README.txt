@@ -8,3 +8,6 @@ data folder. Use Save WAV to choose a permanent destination.
 
 THIRD_PARTY_NOTICES.md is a preliminary component inventory for this prototype,
 not the final license bundle for commercial distribution.
+
+assets/models/voices-v1.0.bin in this folder is trimmed to the 28 US/UK English
+voices the app offers. SHA256SUMS.txt lists the hash of the full upstream pack.
