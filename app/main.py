@@ -297,6 +297,7 @@ class MainWindow(QMainWindow):
         self.worker: GenerationWorker | None = None
         self.stream: LiveStream | None = None
         self.scrubbing = False
+        self.warm_up_started = False
         self.voice_ids = voice_names(VOICES_PATH)
         self.assets_ready = MODEL_PATH.is_file() and VOICES_PATH.is_file() and bool(self.voice_ids)
 
@@ -315,10 +316,7 @@ class MainWindow(QMainWindow):
 
         self._build_ui()
         self._refresh_generate_state()
-        if self.assets_ready:
-            # Daemon thread, not QThread: it may outlive this window and must not block exit.
-            threading.Thread(target=_warm_up_engine, name="lilt-warm-up", daemon=True).start()
-        else:
+        if not self.assets_ready:
             self._set_status(
                 "Local model or voice files are missing from assets/models.",
                 error=True,
@@ -568,6 +566,11 @@ class MainWindow(QMainWindow):
         words = self.editor.toPlainText().split()
         count = len(words)
         self.word_count.setText(f"{count} word" + ("" if count == 1 else "s"))
+        if count and self.assets_ready and not self.warm_up_started:
+            # Load the model once the user starts typing, not at launch, so an idle
+            # window stays small. Daemon thread: it must not block exit.
+            self.warm_up_started = True
+            threading.Thread(target=_warm_up_engine, name="lilt-warm-up", daemon=True).start()
         self._refresh_generate_state()
 
     def _speed_changed(self, value: int) -> None:

@@ -322,6 +322,21 @@ class DesktopFlowTest(unittest.TestCase):
                 warning_patch.stop()
 
     @needs_model
+    def test_model_loads_on_first_keystroke_not_at_launch(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="lilt-lazy-") as temp_dir, patch("app.main._warm_up_engine") as warm_up:
+            window = MainWindow(Path(temp_dir) / "preview.wav")
+            try:
+                QTest.qWait(50)
+                warm_up.assert_not_called()
+                window.editor.setPlainText("Hello")
+                window.editor.setPlainText("Hello there")
+                self.assertTrue(self._wait_until(lambda: warm_up.called, 2.0))
+                QTest.qWait(50)
+                warm_up.assert_called_once()
+            finally:
+                window.close()
+
+    @needs_model
     def test_unknown_words_are_spelled_out_unless_in_the_dictionary(self) -> None:
         with tempfile.TemporaryDirectory(prefix="lilt-dictionary-") as temp_dir:
             window = MainWindow(Path(temp_dir) / "preview.wav")
