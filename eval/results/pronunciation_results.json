@@ -1,13 +1,13 @@
 {
   "summary": {
     "date": "2026-12-02",
-    "commit": "2f961f9",
+    "commit": "cbc5512",
     "whisper_model": "small.en",
     "whisper_compute_type": "int8 (CPU)",
     "faster_whisper_version": "1.2.1",
     "voice": "af_heart",
     "python": "3.13.7",
-    "seconds": 235.9,
+    "seconds": 257.6,
     "by_category": {
       "plain": {
         "wer": 0.0,
@@ -18,12 +18,12 @@
         "exact_sentences": 20
       },
       "ALL": {
-        "wer": 0.005044136191677175,
-        "errors": 4,
-        "reference_words": 793,
-        "sentences_scored": 94,
-        "render_failures": 6,
-        "exact_sentences": 92
+        "wer": 0.023557126030624265,
+        "errors": 20,
+        "reference_words": 849,
+        "sentences_scored": 100,
+        "render_failures": 0,
+        "exact_sentences": 93
       },
       "numbers": {
         "wer": 0.0,
@@ -58,12 +58,12 @@
         "exact_sentences": 8
       },
       "names": {
-        "wer": 0.012987012987012988,
-        "errors": 1,
-        "reference_words": 77,
-        "sentences_scored": 11,
-        "render_failures": 4,
-        "exact_sentences": 10
+        "wer": 0.10377358490566038,
+        "errors": 11,
+        "reference_words": 106,
+        "sentences_scored": 15,
+        "render_failures": 0,
+        "exact_sentences": 11
       },
       "abbreviations": {
         "wer": 0.0,
@@ -74,11 +74,11 @@
         "exact_sentences": 12
       },
       "mixed": {
-        "wer": 0.0,
-        "errors": 0,
-        "reference_words": 90,
-        "sentences_scored": 6,
-        "render_failures": 2,
+        "wer": 0.05128205128205128,
+        "errors": 6,
+        "reference_words": 117,
+        "sentences_scored": 8,
+        "render_failures": 0,
         "exact_sentences": 6
       }
     }
@@ -814,8 +814,12 @@
       "id": "m02",
       "category": "names",
       "text": "Professor Chen teaches physics at the university.",
-      "status": "render_failed",
-      "error": "No offline pronunciation is available for 'Chen'. This engine does not use an online or eSpeak fallback."
+      "status": "ok",
+      "hypothesis": "Professor C.H.E.N. teaches physics at the university.",
+      "reference_normalized": "professor chen teaches physics at the university",
+      "hypothesis_normalized": "professor c h e n teaches physics at the university",
+      "reference_words": 7,
+      "errors": 4
     },
     {
       "id": "m03",
@@ -909,8 +913,12 @@
       "id": "m11",
       "category": "names",
       "text": "Kevin and Priya started a company in Seattle.",
-      "status": "render_failed",
-      "error": "No offline pronunciation is available for 'Priya'. This engine does not use an online or eSpeak fallback."
+      "status": "ok",
+      "hypothesis": "KEVIN and PROIA started a company in Seattle.",
+      "reference_normalized": "kevin priya started a company in seattle",
+      "hypothesis_normalized": "kevin proia started a company in seattle",
+      "reference_words": 7,
+      "errors": 1
     },
     {
       "id": "m12",
@@ -938,15 +946,23 @@
       "id": "m14",
       "category": "names",
       "text": "Lucas moved to Toronto for a new job.",
-      "status": "render_failed",
-      "error": "No offline pronunciation is available for 'Lucas'. This engine does not use an online or eSpeak fallback."
+      "status": "ok",
+      "hypothesis": "LUCAS moved to Toronto for a new job.",
+      "reference_normalized": "lucas moved to toronto for a new job",
+      "hypothesis_normalized": "lucas moved to toronto for a new job",
+      "reference_words": 8,
+      "errors": 0
     },
     {
       "id": "m15",
       "category": "names",
       "text": "Grace read a poem by Emily Dickinson.",
-      "status": "render_failed",
-      "error": "No offline pronunciation is available for 'Dickinson'. This engine does not use an online or eSpeak fallback."
+      "status": "ok",
+      "hypothesis": "Grace Read a Poem by EMI-YDI Secanis O.N.",
+      "reference_normalized": "grace read a poem by emily dickinson",
+      "hypothesis_normalized": "grace read a poem by emi ydi secanis o n",
+      "reference_words": 7,
+      "errors": 5
     },
     {
       "id": "a01",
@@ -1117,8 +1133,12 @@
       "id": "x04",
       "category": "mixed",
       "text": "Mr. Patel bought 3 tickets for $45 each on 2026-05-09.",
-      "status": "render_failed",
-      "error": "No offline pronunciation is available for 'Patel'. This engine does not use an online or eSpeak fallback."
+      "status": "ok",
+      "hypothesis": "Mr. P-A-T-E-L bought three tickets for $45 each on May 9, 2026.",
+      "reference_normalized": "mister patel bought three tickets for forty five dollars each on may ninth twenty twenty six",
+      "hypothesis_normalized": "mister p a t e l bought three tickets for forty five dollars each on may ninth twenty twenty six",
+      "reference_words": 16,
+      "errors": 5
     },
     {
       "id": "x05",
@@ -1146,15 +1166,19 @@
       "id": "x07",
       "category": "mixed",
       "text": "The 2nd meeting with Dr. Chen is at 11:15 a.m.",
-      "status": "render_failed",
-      "error": "No offline pronunciation is available for 'Chen'. This engine does not use an online or eSpeak fallback."
+      "status": "ok",
+      "hypothesis": "The second meeting with Dr. Chien is at 11.15 a.m.",
+      "reference_normalized": "the second meeting with doctor chen is at eleven fifteen am",
+      "hypothesis_normalized": "the second meeting with doctor chien is at eleven fifteen am",
+      "reference_words": 11,
+      "errors": 1
     },
     {
       "id": "x08",
       "category": "mixed",
       "text": "Room 12 costs $89 per night until 12/31/2026.",
       "status": "ok",
-      "hypothesis": "Room 12 costs $89 per night until December 31st, 2026.",
+      "hypothesis": "Room 12 costs $89 per night until December 31, 2026.",
       "reference_normalized": "room twelve costs eighty nine dollars per night until december thirty first twenty twenty six",
       "hypothesis_normalized": "room twelve costs eighty nine dollars per night until december thirty first twenty twenty six",
       "reference_words": 15,

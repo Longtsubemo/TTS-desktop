@@ -32,14 +32,14 @@ datas = [
     (str(trimmed_voices), "assets/models"),
     (str(ROOT / "assets" / "models" / "README.md"), "assets/models"),
     (str(ROOT / "assets" / "models" / "SHA256SUMS.txt"), "assets/models"),
-    (str(ROOT / "engine" / "poc" / "vendor" / "misaki" / "data" / "us_gold.json"), "misaki/data"),
-    (str(ROOT / "engine" / "poc" / "vendor" / "misaki" / "data" / "us_silver.json"), "misaki/data"),
+    (str(ROOT / "engine" / "vendor" / "misaki" / "data" / "us_gold.json"), "misaki/data"),
+    (str(ROOT / "engine" / "vendor" / "misaki" / "data" / "us_silver.json"), "misaki/data"),
     *model_datas,
 ]
 
 a = Analysis(
     [str(ROOT / "app" / "main.py")],
-    pathex=[str(ROOT), str(ROOT / "engine" / "poc" / "vendor")],
+    pathex=[str(ROOT), str(ROOT / "engine" / "vendor")],
     binaries=model_binaries,
     datas=datas,
     hiddenimports=hiddenimports,

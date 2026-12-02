@@ -41,6 +41,38 @@ Two side effects are worth knowing:
 
 ---
 
+## Follow-up round (branch `lilt-followups`, 2026-12-02, same machine)
+
+| Metric | Before (`lilt-improvements`) | After (`lilt-followups`) |
+|---|---|---|
+| Unknown words | Render fails with an error | Spelled out letter by letter and listed in the status line; a user pronunciation dictionary (`word = respelling` or `word = /phonemes/`) overrides them |
+| Eval render failures (100 sentences) | 6 | **0** |
+| Eval WER | 0.50% over the 94 sentences that rendered | **2.36%** (20 word errors / 849 words) over all 100. 15 of the 20 errors are in the 4 sentences with spelled-out names (Chen, Priya, Dickinson, Patel), which Whisper hears as letters |
+| Idle window working set, 10 s after a dev launch (median of 3: 130 / 131 / 132 vs 699 / 699 / 700 MB) | **699 MB** (model loaded at launch) | **131 MB** (model loads in the background on the first keystroke) |
+| Export formats | 1 (WAV) | **3** (WAV, MP3, FLAC via libsndfile 1.2.2) |
+| Live time display while streaming | None | Elapsed / created-so-far, updated every 100 ms |
+| Portable folder | 568,129,624 bytes, 323 files | 570,737,849 bytes, 326 files (+2.4 MB libsndfile) |
+| Zip | 414,708,646 bytes | 415,820,635 bytes (local); 416,588,014 bytes on the CI runner |
+| Installer | None | **384,814,054 bytes** (Inno Setup 6.7.3, LZMA2 solid, per-user). The build installs it silently, runs `--verify-bundle` on the installed app and uninstalls: passed |
+| Automated tests | 21 | **29**, all passing locally |
+| CI | Tests only | Run `46932818404` on windows-latest: 29 ran, 27 passed, 2 skipped (no audio device on the runner), then the bundle was built and passed `--verify-bundle` |
+
+**Packing sentences into bigger chunks (adopted after a listening test).** The first sentence stays alone so audio starts fast. Later sentences are packed together, and each chunk is at most twice as long as the one before it. Medians of 3 warm renders:
+
+| Text | One sentence per chunk | Packed | Change |
+|---|---|---|---|
+| 100 words | 6 chunks, 7.16 s for 34.9 s of audio | 4 chunks, 8.33 s for 34.2 s of audio | 4.87× → 4.11× real time |
+| 1,000 words | 60 chunks, 80.50 s for 350.1 s of audio | 15 chunks, 90.77 s for 318.2 s of audio | 4.35× → 3.51× real time |
+
+- **First audio:** about the same, 0.73 → 0.81 s (100 words) and 0.86 → 0.88 s (1,000 words).
+- **Playback gaps:** none in either version (each chunk was ready before the audio before it ran out).
+- **Trade-off:** packing renders more slowly, and the model reads the packed text about 10% faster.
+- **Listening test:** the packed version was chosen as more natural in a single-listener A/B comparison (the developer). This is not a MOS score. The samples are in `build/chunk-samples/` (not in git).
+
+The 4.30× figure for 1,000 words in the table above and in section 4 was measured with one sentence per chunk.
+
+---
+
 ## 1. Project summary
 
 Lilt is an offline Windows desktop text-to-speech app. You type English text of any length and pick one of 28 voices and a speed. It speaks the first sentence within about a second, keeps generating the rest on the local CPU, and exports one WAV. It makes no network calls; a socket-blocked test checks this. It turns text into phonemes with a vendored English-only Misaki G2P that has a strict no-fallback policy, splits the phonemes into sentence chunks that fit Kokoro's 510-phoneme limit, and runs Kokoro-82M through ONNX Runtime.
@@ -71,7 +103,7 @@ Lilt is an offline Windows desktop text-to-speech app. You type English text of 
 |---|---|
 | Voices | **28** English voices (11 US feminine, 9 US masculine, 4 UK feminine, 4 UK masculine); the packaged voice pack now holds only these 28 |
 | Speed range | UI 0.60×–1.40× in 0.05 steps (17 settings); engine accepts 0.5–2.0 |
-| Export formats | **1**: WAV (mono, 16-bit PCM, 24,000 Hz) |
+| Export formats | **3**: WAV (mono, 16-bit PCM, 24,000 Hz), MP3 and FLAC (follow-up round; was 1) |
 | Normalization rules (authored) | **4** (ISO dates, US slash dates, written dates, clock times incl. AM/PM) |
 | Input length | **No limit.** Chunks of ≤510 phonemes split at sentence ends, then clause punctuation, then between words. Before: 510 phonemes, longer text rejected. |
 | Streaming | The first chunk plays while later chunks generate; pause/stop/volume work during the stream; seeking hands over to the full-WAV player |
@@ -160,24 +192,24 @@ FFmpeg was kept: with the Windows Media Foundation backend, a seek right after p
 
 ## 8. Suggested resume bullets
 
-- Built **Lilt**, an offline Windows text-to-speech app (PySide6, ONNX Runtime, Kokoro-82M) that narrates 1,000-word documents **4.3× faster than real time** on a laptop CPU.
+- Built **Lilt**, an offline Windows text-to-speech app (PySide6, ONNX Runtime, Kokoro-82M) that narrates 1,000-word documents **3.5× faster than real time** on a laptop CPU.
 - Cut time-to-first-audio from **10.4 s to 0.92 s** by streaming sentence chunks through a threaded `QAudioSink` during generation, with UI stalls held under **25 ms**.
 - Shrank the PyInstaller bundle **22% (729 → 568 MB)** and peak RAM **32% (1,045 → 706 MB)** by pruning unused Qt modules and sources, and by chunked inference.
-- Grew the test suite from **7 to 21 tests**. Proved **zero network calls** with a socket-blocked test, and measured **0.5% WER** with a local Whisper round-trip evaluation.
+- Grew the test suite from **7 to 29 tests**, with GitHub Actions building and verifying the Windows bundle. Proved **zero network calls** with a socket-blocked test, and measured pronunciation with a local Whisper round-trip evaluation (**2.4% WER** over 100 sentences, 0 render failures).
+- Cut idle memory **81% (699 → 131 MB)** by loading the model on the first keystroke, and shipped a **385 MB** per-user Inno Setup installer with WAV/MP3/FLAC export.
 
 ## 9. Not measured yet (don't claim these)
 
 | Not measured | What it would take |
 |---|---|
-| CI passing on GitHub | Push `lilt-improvements` and read the Actions run, including whether the hosted runner has an audio device (the streaming tests skip without one). |
 | Audio quality at chunk boundaries | A listening test, or a MOS predictor such as UTMOS, comparing chunked vs single-render audio for the same text. |
 | MOS / naturalness | A listening test (≥20 raters, 1–5 scale), or UTMOS over the eval set. |
 | WER for other voices and speeds | Run `eval/pronunciation_eval.py --voice <id>` for each of the 28 voices, and at 0.6× / 1.4×. |
-| Pronunciation coverage of real text | Run a large corpus (e.g. 1,000 news sentences) through G2P and count "no offline pronunciation" failures. The 100-sentence set had 6 failures, all names. |
+| Pronunciation coverage of real text | Run a large corpus (e.g. 1,000 news sentences) through G2P and count spelled-out words. The 100-sentence set had 6 sentences with spelled-out names. |
 | Offline proof for the packaged exe | `offline_check.py` runs in the dev environment. Block `Lilt.exe` in Windows Firewall, or run it in a VM with no network, then run `--verify-bundle` and a GUI render. |
 | Performance on other hardware | Rerun the benchmarks on a low-end CPU (e.g. 4 cores, 8 GB) to set minimum specs. |
 | True cold start and clean-machine install | A fresh Windows VM without Python or a VC++ runtime: unzip, launch after a reboot, and time it. |
-| Idle RAM, compared like for like | Sample the packaged app's working set at the same moment (e.g. 6 s after launch) for both versions. |
+| Idle RAM of the packaged exe | The 699 → 131 MB figure is from a dev launch. Sample `Lilt.exe` 10 s after launch for both versions. |
 | Test coverage % | `coverage run -m unittest discover -s tests` and then `coverage report`. |
-| Installer size | Build an installer (e.g. Inno Setup) and measure it. |
+| Installer on a clean machine | Install `Lilt-setup-x64.exe` on a fresh Windows VM, including the SmartScreen prompt for an unsigned installer. |
 | Users, downloads, stars | Nothing is published. Release it, then use GitHub release download counts. |
