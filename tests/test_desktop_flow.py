@@ -292,7 +292,7 @@ class DesktopFlowTest(unittest.TestCase):
             warning_patch = patch("app.main.QMessageBox.warning")
             warning_mock = warning_patch.start()
             try:
-                window.editor.setPlainText("zzzznotaword")
+                window.editor.setPlainText("Привет")
                 self.assertTrue(window.generate_button.isEnabled())
                 window.generate_button.click()
                 worker = window.worker
@@ -306,7 +306,7 @@ class DesktopFlowTest(unittest.TestCase):
                     "the desktop did not surface the unsupported-pronunciation error",
                 )
                 self.assertIn("No offline pronunciation is available", window.status.text())
-                self.assertIn("does not use an online or eSpeak fallback", window.status.text())
+                self.assertIn("Add it to your pronunciation dictionary", window.status.text())
                 self.assertFalse(window.play_button.isEnabled())
                 self.assertFalse(window.save_button.isEnabled())
                 self.assertFalse(preview_path.exists())
@@ -320,6 +320,25 @@ class DesktopFlowTest(unittest.TestCase):
                 QTest.qWait(100)
                 window.close()
                 warning_patch.stop()
+
+    @needs_model
+    def test_unknown_words_are_spelled_out_unless_in_the_dictionary(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="lilt-dictionary-") as temp_dir:
+            window = MainWindow(Path(temp_dir) / "preview.wav")
+            window.pronunciations_path.write_text("zzzznotaword = /zˈIz/  # a test word\n", encoding="utf-8")
+            try:
+                window.editor.setPlainText("Zoë said zzzznotaword.")
+                window.generate_button.click()
+                self.assertTrue(self._wait_until(lambda: window.worker is None, 30.0))
+                self.assertEqual(window.status.property("error"), "false", window.status.text())
+                self.assertIn("Spelled out: Zoë", window.status.text())
+                self.assertNotIn("zzzznotaword", window.status.text())
+                self.assertTrue(window.save_button.isEnabled())
+            finally:
+                window._stop_playback()
+                window.player.setSource(QUrl())
+                QTest.qWait(100)
+                window.close()
 
     def _wait_until(self, condition, timeout_seconds: float) -> bool:
         deadline = time.perf_counter() + timeout_seconds

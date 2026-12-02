@@ -11,7 +11,7 @@ import zipfile
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QStandardPaths, Qt, QThread, QTimer, QUrl, Signal, Slot
-from PySide6.QtGui import QCloseEvent, QFont
+from PySide6.QtGui import QCloseEvent, QDesktopServices, QFont
 from PySide6.QtMultimedia import (
     QtAudio,
     QAudioFormat,
@@ -43,6 +43,12 @@ if str(ROOT) not in sys.path:
 MODEL_PATH = ROOT / "assets" / "models" / "kokoro-v1.0.onnx"
 VOICES_PATH = ROOT / "assets" / "models" / "voices-v1.0.bin"
 SAMPLE_RATE = 24_000  # Kokoro output rate; matches engine.generate_misaki.SAMPLE_RATE.
+PRONUNCIATIONS_HEADER = """\
+# Lilt pronunciation dictionary. One entry per line:
+#   word = how to say it        (a respelling, e.g.  Priya = pree yah)
+#   word = /phonemes/           (Misaki phonemes, e.g.  Lilt = /lˈɪlt/)
+# Matching ignores case and only replaces whole words. Lines starting with # are ignored.
+"""
 STYLE = """
 QWidget {
     color: #222735;
@@ -254,16 +260,17 @@ class GenerationWorker(QThread):
     succeeded = Signal(object)
     failed = Signal(str)
 
-    def __init__(self, text: str, voice: str, speed: float, output: Path):
+    def __init__(self, text: str, voice: str, speed: float, output: Path, pronunciations: Path):
         super().__init__()
         self.text = text
         self.voice = voice
         self.speed = speed
         self.output = output
+        self.pronunciations = pronunciations
 
     def run(self) -> None:
         try:
-            from engine.generate_misaki import generate_to_wav, to_pcm16
+            from engine.generate_misaki import generate_to_wav, load_pronunciations, to_pcm16
 
             result = generate_to_wav(
                 text=self.text,
@@ -274,6 +281,7 @@ class GenerationWorker(QThread):
                 voices_path=VOICES_PATH,
                 progress=self.progress.emit,
                 on_chunk=lambda audio: self.chunk_ready.emit(to_pcm16(audio).tobytes()),
+                pronunciations=load_pronunciations(self.pronunciations),
             )
         except Exception as exc:
             self.failed.emit(str(exc))
@@ -285,6 +293,7 @@ class MainWindow(QMainWindow):
     def __init__(self, preview_path: Path):
         super().__init__()
         self.preview_path = preview_path
+        self.pronunciations_path = preview_path.parent / "pronunciations.txt"
         self.worker: GenerationWorker | None = None
         self.stream: LiveStream | None = None
         self.scrubbing = False
@@ -401,6 +410,10 @@ class MainWindow(QMainWindow):
         self.status.setObjectName("status")
         status_row.addWidget(self.status)
         status_row.addStretch()
+        pronunciations_button = QPushButton("Pronunciations…")
+        pronunciations_button.setToolTip("Tell Lilt how to say names and other unknown words.")
+        pronunciations_button.clicked.connect(self._open_pronunciations)
+        status_row.addWidget(pronunciations_button)
         self.generate_button = QPushButton("Create audio  →")
         self.generate_button.setObjectName("primary")
         self.generate_button.setMinimumWidth(160)
@@ -593,6 +606,7 @@ class MainWindow(QMainWindow):
             voice=str(self.voice_combo.currentData()),
             speed=self.speed_slider.value() / 100.0,
             output=self.preview_path,
+            pronunciations=self.pronunciations_path,
         )
         self.worker.progress.connect(self._set_status)
         self.worker.chunk_ready.connect(self._play_chunk)
@@ -650,7 +664,16 @@ class MainWindow(QMainWindow):
         self.stop_button.setEnabled(True)
         self.seek_slider.setEnabled(True)
         self.save_button.setEnabled(True)
-        self._set_status(f"Ready · {format_time(int(float(result['duration']) * 1000))} of audio created locally.")
+        message = f"Ready · {format_time(int(float(result['duration']) * 1000))} of audio created locally."
+        spelled = result.get("spelled_out") or []
+        if spelled:
+            message += f" Spelled out: {', '.join(spelled)} (fix in Pronunciations…)."
+        self._set_status(message)
+
+    def _open_pronunciations(self) -> None:
+        if not self.pronunciations_path.exists():
+            self.pronunciations_path.write_text(PRONUNCIATIONS_HEADER, encoding="utf-8")
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.pronunciations_path)))
 
     def _generation_failed(self, message: str) -> None:
         self._stop_stream()

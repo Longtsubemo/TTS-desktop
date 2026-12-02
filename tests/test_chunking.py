@@ -13,12 +13,11 @@ for path in (ROOT, ROOT / "engine" / "vendor"):
     if str(path) not in sys.path:
         sys.path.insert(0, str(path))
 
-from misaki import en
+from engine import generate_misaki
 from engine.generate_misaki import (
     MAX_PHONEMES,
     MODEL,
     VOICES,
-    StrictOfflineFallback,
     chunk_phonemes,
     generate_to_wav,
 )
@@ -70,7 +69,7 @@ class ChunkBoundaryTest(unittest.TestCase):
 class LongInputTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.g2p = en.G2P(trf=False, british=False, fallback=StrictOfflineFallback())
+        cls.g2p = generate_misaki._get_g2p()
 
     def test_1000_word_input_chunks_within_limit_without_losing_phonemes(self) -> None:
         text = " ".join([PARAGRAPH.strip()] * 10)
