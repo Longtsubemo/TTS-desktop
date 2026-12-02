@@ -218,8 +218,8 @@ class DesktopFlowTest(unittest.TestCase):
                 loop.exec()
 
                 self.assertNotIn("error", outcome)
-                self.assertEqual(outcome["result"]["chunks"], 6)
-                self.assertEqual(len(chunks), 6)
+                self.assertEqual(outcome["result"]["chunks"], 4)
+                self.assertEqual(len(chunks), 4)
                 self.assertGreater(played_before_done[0], 0, "nothing played before the render finished")
                 # The time label follows the live stream: total so far = every chunk fed.
                 QTest.qWait(250)

@@ -94,15 +94,24 @@ def apply_pronunciations(text: str, pronunciations: dict[str, str]) -> str:
 
 
 def chunk_phonemes(phonemes: str, limit: int = MAX_PHONEMES) -> list[str]:
-    """Split a phoneme string into sentence chunks of at most ``limit`` symbols.
+    """Split a phoneme string into chunks of whole sentences, each at most ``limit`` symbols.
 
-    Sentences that are too long are split at clause punctuation, then between
-    words. Joining the chunks with single spaces gives back the input.
+    The first sentence is a chunk of its own so audio starts quickly. Later
+    sentences are packed together, which sounds more natural than rendering
+    each sentence alone. Each chunk is at most twice as long as the one before
+    it: synthesis runs several times faster than real time, so the next chunk
+    is ready before the current one finishes playing. Sentences that are too
+    long are split at clause punctuation, then between words. Joining the
+    chunks with single spaces gives back the input.
     """
     chunks: list[str] = []
     for sentence in _SENTENCE_END.split(" ".join(phonemes.split())):
-        if sentence:
-            chunks.extend(_fit(sentence, limit))
+        for piece in _fit(sentence, limit) if sentence else []:
+            merged = f"{chunks[-1]} {piece}" if len(chunks) > 1 else ""
+            if merged and len(merged) <= min(limit, 2 * len(chunks[-2]) + 1):  # +1: the joining space
+                chunks[-1] = merged
+            else:
+                chunks.append(piece)
     return chunks
 
 

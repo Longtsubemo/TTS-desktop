@@ -57,13 +57,19 @@ Two side effects are worth knowing:
 | Automated tests | 21 | **29**, all passing locally |
 | CI | Tests only | Run `46932818404` on windows-latest: 29 ran, 27 passed, 2 skipped (no audio device on the runner), then the bundle was built and passed `--verify-bundle` |
 
-**Tried and not adopted: packing sentences into bigger chunks.** Chunks grew to at most twice the previous chunk, and the first sentence stayed alone. Medians of 3 warm renders:
+**Packing sentences into bigger chunks (adopted after a listening test).** The first sentence stays alone so audio starts fast. Later sentences are packed together, and each chunk is at most twice as long as the one before it. Medians of 3 warm renders:
 
 | Text | One sentence per chunk | Packed | Change |
 |---|---|---|---|
-| 1,000 words | 60 chunks, 80.50 s for 350.1 s of audio | 15 chunks, 87.47 s for 318.2 s of audio | 4.35× → 3.64× real time |
+| 100 words | 6 chunks, 7.16 s for 34.9 s of audio | 4 chunks, 8.33 s for 34.2 s of audio | 4.87× → 4.11× real time |
+| 1,000 words | 60 chunks, 80.50 s for 350.1 s of audio | 15 chunks, 90.77 s for 318.2 s of audio | 4.35× → 3.51× real time |
 
-The first audio arrived at the same time (0.86 s vs 0.87 s), and neither version left playback gaps. Packing was slower, and the model spoke the packed text about 10% faster. No quality gain was measured, so the change was reverted. A/B samples are in `build/chunk-samples/` (not in git).
+- **First audio:** about the same, 0.73 → 0.81 s (100 words) and 0.86 → 0.88 s (1,000 words).
+- **Playback gaps:** none in either version (each chunk was ready before the audio before it ran out).
+- **Trade-off:** packing renders more slowly, and the model reads the packed text about 10% faster.
+- **Listening test:** the packed version was chosen as more natural in a single-listener A/B comparison (the developer). This is not a MOS score. The samples are in `build/chunk-samples/` (not in git).
+
+The 4.30× figure for 1,000 words in the table above and in section 4 was measured with one sentence per chunk.
 
 ---
 
@@ -186,7 +192,7 @@ FFmpeg was kept: with the Windows Media Foundation backend, a seek right after p
 
 ## 8. Suggested resume bullets
 
-- Built **Lilt**, an offline Windows text-to-speech app (PySide6, ONNX Runtime, Kokoro-82M) that narrates 1,000-word documents **4.3× faster than real time** on a laptop CPU.
+- Built **Lilt**, an offline Windows text-to-speech app (PySide6, ONNX Runtime, Kokoro-82M) that narrates 1,000-word documents **3.5× faster than real time** on a laptop CPU.
 - Cut time-to-first-audio from **10.4 s to 0.92 s** by streaming sentence chunks through a threaded `QAudioSink` during generation, with UI stalls held under **25 ms**.
 - Shrank the PyInstaller bundle **22% (729 → 568 MB)** and peak RAM **32% (1,045 → 706 MB)** by pruning unused Qt modules and sources, and by chunked inference.
 - Grew the test suite from **7 to 29 tests**, with GitHub Actions building and verifying the Windows bundle. Proved **zero network calls** with a socket-blocked test, and measured pronunciation with a local Whisper round-trip evaluation (**2.4% WER** over 100 sentences, 0 render failures).
