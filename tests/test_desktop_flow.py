@@ -22,7 +22,7 @@ from PySide6.QtMultimedia import QMediaDevices
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-from app.main import MainWindow
+from app.main import MainWindow, format_time
 from engine.generate_misaki import generate_to_wav
 
 
@@ -204,6 +204,11 @@ class DesktopFlowTest(unittest.TestCase):
                 self.assertEqual(outcome["result"]["chunks"], 6)
                 self.assertEqual(len(chunks), 6)
                 self.assertGreater(played_before_done[0], 0, "nothing played before the render finished")
+                # The time label follows the live stream: total so far = every chunk fed.
+                QTest.qWait(250)
+                total = format_time(sum(chunks) * 1000 // (2 * 24_000))
+                self.assertTrue(window.duration_label.text().endswith(f"/ {total}"), window.duration_label.text())
+                self.assertFalse(window.duration_label.text().startswith("00:00"))
                 self.assertTrue(window.play_button.isEnabled())
                 window.play_button.click()
                 self.assertTrue(window.stream.paused)

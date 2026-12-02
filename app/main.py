@@ -298,6 +298,10 @@ class MainWindow(QMainWindow):
         self.stream: LiveStream | None = None
         self.scrubbing = False
         self.warm_up_started = False
+        self.streamed_ms = 0  # audio handed to the live stream so far
+        self.stream_clock = QTimer(self)
+        self.stream_clock.setInterval(100)
+        self.stream_clock.timeout.connect(self._show_stream_time)
         self.voice_ids = voice_names(VOICES_PATH)
         self.assets_ready = MODEL_PATH.is_file() and VOICES_PATH.is_file() and bool(self.voice_ids)
 
@@ -626,6 +630,8 @@ class MainWindow(QMainWindow):
             return
         self.stream = LiveStream(self.volume_slider.value() / 100.0)
         self.stream.finished.connect(self._stream_finished)
+        self.streamed_ms = 0
+        self.stream_clock.start()
         self.play_button.setEnabled(True)
         self.stop_button.setEnabled(True)
         self._refresh_play_button()
@@ -634,6 +640,13 @@ class MainWindow(QMainWindow):
         self._open_stream()
         if self.stream is not None:
             self.stream.feed(pcm)
+            self.streamed_ms += len(pcm) * 1000 // (2 * SAMPLE_RATE)  # mono PCM16
+
+    def _show_stream_time(self) -> None:
+        if self.stream is None:
+            self.stream_clock.stop()
+            return
+        self._update_duration_label(self.stream.played_usecs // 1000, self.streamed_ms)
 
     def _stop_stream(self) -> None:
         if self.stream is not None:
