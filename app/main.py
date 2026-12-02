@@ -7,6 +7,7 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 import zipfile
 from pathlib import Path
 
@@ -797,47 +798,57 @@ class MainWindow(QMainWindow):
         event.accept()
 
 
+def verify_bundle() -> None:
+    """Render, play back and encode once: the checks build_windows.ps1 runs on the bundle."""
+    from engine.generate_misaki import generate_to_wav
+
+    with tempfile.TemporaryDirectory(prefix="lilt-verify-") as temp_dir:
+        result = generate_to_wav(
+            text="Hello from the offline Lilt bundle.",
+            voice="af_heart",
+            speed=1.0,
+            output=Path(temp_dir) / "verification.wav",
+            model_path=MODEL_PATH,
+            voices_path=VOICES_PATH,
+        )
+        if result["providers"] != ["CPUExecutionProvider"] or result["frames"] <= 0:
+            raise RuntimeError("Packaged inference did not produce a CPU WAV preview.")
+        if len(voice_names(VOICES_PATH)) != 28:
+            raise RuntimeError("The packaged voice pack does not hold the 28 English voices.")
+
+        # The bundle leaves out unused Qt plugins: check that the
+        # preview player's media backend can still open the WAV.
+        app = QApplication(sys.argv[:1])
+        player = QMediaPlayer()
+        player.setSource(QUrl.fromLocalFile(str(result["path"])))
+        deadline = time.monotonic() + 10
+        while player.duration() <= 0 and time.monotonic() < deadline:
+            app.processEvents()
+            time.sleep(0.01)
+        if player.duration() <= 0:
+            raise RuntimeError(f"The media backend could not open the WAV: {player.errorString()}")
+        player.setSource(QUrl())
+        for suffix in (".mp3", ".flac"):
+            encoded = Path(temp_dir) / f"verification{suffix}"
+            export_audio(Path(result["path"]), encoded)
+            if encoded.stat().st_size <= 0:
+                raise RuntimeError(f"Could not encode {suffix} audio in the bundle.")
+        if not QMediaDevices.defaultAudioOutput().isNull():
+            stream = LiveStream(0.0)
+            stream.feed(bytes(4800))
+            stream.stop()  # waits for the audio thread, so error is set by now
+            if stream.error is not None:
+                raise RuntimeError(f"Live streaming audio failed: {stream.error}")
+
+
 def main() -> int:
     if "--verify-bundle" in sys.argv[1:]:
-        from engine.generate_misaki import generate_to_wav
-
-        with tempfile.TemporaryDirectory(prefix="lilt-verify-") as temp_dir:
-            result = generate_to_wav(
-                text="Hello from the offline Lilt bundle.",
-                voice="af_heart",
-                speed=1.0,
-                output=Path(temp_dir) / "verification.wav",
-                model_path=MODEL_PATH,
-                voices_path=VOICES_PATH,
-            )
-            if result["providers"] != ["CPUExecutionProvider"] or result["frames"] <= 0:
-                raise RuntimeError("Packaged inference did not produce a CPU WAV preview.")
-            if len(voice_names(VOICES_PATH)) != 28:
-                raise RuntimeError("The packaged voice pack does not hold the 28 English voices.")
-
-            # The bundle leaves out unused Qt plugins: check that the
-            # preview player's media backend can still open the WAV.
-            app = QApplication(sys.argv[:1])
-            player = QMediaPlayer()
-            player.setSource(QUrl.fromLocalFile(str(result["path"])))
-            deadline = time.monotonic() + 10
-            while player.duration() <= 0 and time.monotonic() < deadline:
-                app.processEvents()
-                time.sleep(0.01)
-            if player.duration() <= 0:
-                raise RuntimeError(f"The media backend could not open the WAV: {player.errorString()}")
-            player.setSource(QUrl())
-            for suffix in (".mp3", ".flac"):
-                encoded = Path(temp_dir) / f"verification{suffix}"
-                export_audio(Path(result["path"]), encoded)
-                if encoded.stat().st_size <= 0:
-                    raise RuntimeError(f"Could not encode {suffix} audio in the bundle.")
-            if not QMediaDevices.defaultAudioOutput().isNull():
-                stream = LiveStream(0.0)
-                stream.feed(bytes(4800))
-                stream.stop()  # waits for the audio thread, so error is set by now
-                if stream.error is not None:
-                    raise RuntimeError(f"Live streaming audio failed: {stream.error}")
+        try:
+            verify_bundle()
+        except Exception:
+            # The windowed build has no console; an uncaught error would open a blocking dialog.
+            (Path(tempfile.gettempdir()) / "lilt-verify-bundle.log").write_text(traceback.format_exc(), encoding="utf-8")
+            return 1
         return 0
 
     app = QApplication(sys.argv)

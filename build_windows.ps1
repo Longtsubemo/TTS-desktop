@@ -26,9 +26,12 @@ if ($LASTEXITCODE -ne 0) {
 $Bundle = Join-Path $Root 'dist\Lilt'
 Copy-Item -LiteralPath (Join-Path $Root 'THIRD_PARTY_NOTICES.md') -Destination $Bundle -Force
 Copy-Item -LiteralPath (Join-Path $Root 'packaging\README.txt') -Destination $Bundle -Force
-& (Join-Path $Bundle 'Lilt.exe') --verify-bundle
-if ($LASTEXITCODE -ne 0) {
-    throw "The packaged offline inference check failed with exit code $LASTEXITCODE"
+# Lilt.exe is a windowed app, so wait for it explicitly to read its exit code.
+$Verify = Start-Process -FilePath (Join-Path $Bundle 'Lilt.exe') -ArgumentList '--verify-bundle' -Wait -PassThru -NoNewWindow
+if ($Verify.ExitCode -ne 0) {
+    $Log = Join-Path ([IO.Path]::GetTempPath()) 'lilt-verify-bundle.log'
+    if (Test-Path -LiteralPath $Log) { Get-Content -LiteralPath $Log | Write-Host }
+    throw "The packaged offline inference check failed with exit code $($Verify.ExitCode)"
 }
 Write-Host "Portable folder ready at $Bundle"
 
