@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
+import threading
 import time
 import wave
 from pathlib import Path
@@ -20,6 +22,8 @@ VENDOR = Path(__file__).resolve().parent / "vendor"
 MODEL = ROOT / "assets" / "models" / "kokoro-v1.0.onnx"
 VOICES = ROOT / "assets" / "models" / "voices-v1.0.bin"
 SAMPLE_RATE = 24_000
+MAX_PHONEMES = 510  # Kokoro v1.0 voice packs hold one style vector per token count up to 510.
+PAUSE_SECONDS = 0.15
 VOCAB_METADATA_KEY = "kokoro_config"
 ORT_DTYPES = {
     "tensor(float)": np.float32,
@@ -28,7 +32,13 @@ ORT_DTYPES = {
     "tensor(int32)": np.int32,
     "tensor(int64)": np.int64,
 }
+# Misaki keeps sentence punctuation in its phoneme output but drops the periods of
+# abbreviations such as "Dr." or "e.g.", so sentence breaks can be found in phonemes.
+_SENTENCE_END = re.compile(r"(?<=[.!?…])\s+|(?<=[.!?…][”\"’)])\s+")
+_CLAUSE_END = re.compile(r"(?<=[,;:—–])\s+")
+_WHITESPACE = re.compile(r"\s+")
 ProgressCallback = Callable[[str], None]
+ChunkCallback = Callable[[np.ndarray], None]
 
 
 class StrictOfflineFallback:
@@ -41,6 +51,80 @@ class StrictOfflineFallback:
         )
 
 
+def chunk_phonemes(phonemes: str, limit: int = MAX_PHONEMES) -> list[str]:
+    """Split a phoneme string into sentence chunks of at most ``limit`` symbols.
+
+    Sentences that are too long are split at clause punctuation, then between
+    words. Joining the chunks with single spaces gives back the input.
+    """
+    chunks: list[str] = []
+    for sentence in _SENTENCE_END.split(" ".join(phonemes.split())):
+        if sentence:
+            chunks.extend(_fit(sentence, limit))
+    return chunks
+
+
+def _fit(text: str, limit: int) -> list[str]:
+    if len(text) <= limit:
+        return [text]
+    for pattern in (_CLAUSE_END, _WHITESPACE):
+        parts = pattern.split(text)
+        if len(parts) > 1:
+            break
+    else:
+        raise ValueError(
+            f"A single word needs more than {limit} speech sounds and cannot be spoken."
+        )
+    pieces: list[str] = []
+    current = ""
+    for part in parts:
+        candidate = f"{current} {part}" if current else part
+        if len(candidate) <= limit or not current:
+            current = candidate
+        else:
+            pieces.append(current)
+            current = part
+    pieces.append(current)
+    return [chunk for piece in pieces for chunk in _fit(piece, limit)]
+
+
+_cache_lock = threading.Lock()
+_sessions: dict[Path, tuple[ort.InferenceSession, dict[str, int]]] = {}
+_g2p = None
+
+
+def _get_g2p():
+    """Return the shared English G2P, building it (and loading spaCy) once."""
+    global _g2p
+    with _cache_lock:
+        if _g2p is None:
+            if str(VENDOR) not in sys.path:
+                sys.path.insert(0, str(VENDOR))
+            from misaki import en  # noqa: PLC0415 - use the bundled English-only subset
+
+            _g2p = en.G2P(trf=False, british=False, fallback=StrictOfflineFallback())
+        return _g2p
+
+
+def load_session(model_path: Path = MODEL) -> tuple[ort.InferenceSession, dict[str, int]]:
+    """Return the cached CPU session and phoneme vocabulary for a model file."""
+    key = Path(model_path).resolve()
+    with _cache_lock:
+        if key not in _sessions:
+            session = ort.InferenceSession(str(key), providers=["CPUExecutionProvider"])
+            embedded_config = session.get_modelmeta().custom_metadata_map.get(VOCAB_METADATA_KEY)
+            if not embedded_config:
+                raise RuntimeError(f"Model has no {VOCAB_METADATA_KEY!r} vocabulary metadata.")
+            _sessions[key] = (session, json.loads(embedded_config)["vocab"])
+        return _sessions[key]
+
+
+def warm_up(model_path: Path = MODEL) -> None:
+    """Load the pronunciation pipeline and speech model ahead of the first render."""
+    _get_g2p()
+    load_session(model_path)
+
+
 def available_voices(voices_path: Path = VOICES) -> list[str]:
     """Return the supported English Kokoro voice IDs in the local voice pack."""
     if not voices_path.is_file():
@@ -51,15 +135,18 @@ def available_voices(voices_path: Path = VOICES) -> list[str]:
         )
 
 
-def write_wav(path: Path, audio: np.ndarray, sample_rate: int = SAMPLE_RATE) -> None:
+def to_pcm16(audio: np.ndarray) -> np.ndarray:
     samples = np.asarray(audio, dtype=np.float32).reshape(-1)
-    pcm = (np.clip(samples, -1.0, 1.0) * 32767.0).astype("<i2", copy=False)
+    return (np.clip(samples, -1.0, 1.0) * 32767.0).astype("<i2", copy=False)
+
+
+def write_wav(path: Path, audio: np.ndarray, sample_rate: int = SAMPLE_RATE) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with wave.open(str(path), "wb") as wav_file:
         wav_file.setnchannels(1)
         wav_file.setsampwidth(2)
         wav_file.setframerate(sample_rate)
-        wav_file.writeframes(pcm.tobytes())
+        wav_file.writeframes(to_pcm16(audio).tobytes())
 
 
 def generate_to_wav(
@@ -70,8 +157,14 @@ def generate_to_wav(
     model_path: Path = MODEL,
     voices_path: Path = VOICES,
     progress: ProgressCallback | None = None,
+    on_chunk: ChunkCallback | None = None,
 ) -> dict[str, object]:
-    """Generate mono PCM16 speech locally and return basic render metadata."""
+    """Generate mono PCM16 speech locally and return basic render metadata.
+
+    Long text is rendered sentence by sentence; ``on_chunk`` receives each
+    chunk's float32 audio (including the pause after it) as soon as it exists.
+    """
+    started = time.perf_counter()
     text = text.strip()
     if not text:
         raise ValueError("Enter some text before generating speech.")
@@ -91,16 +184,13 @@ def generate_to_wav(
         if progress:
             progress(message)
 
-    if str(VENDOR) not in sys.path:
-        sys.path.insert(0, str(VENDOR))
     if str(ROOT) not in sys.path:
         sys.path.insert(0, str(ROOT))
-    from misaki import en  # noqa: PLC0415 - use the bundled English-only subset
     from engine.poc.text_normalizer import normalize_english_text
 
     report("Preparing pronunciation")
     g2p_started = time.perf_counter()
-    g2p = en.G2P(trf=False, british=False, fallback=StrictOfflineFallback())
+    g2p = _get_g2p()
     normalized_text = normalize_english_text(text)
     phonemes, _ = g2p(normalized_text)
     if g2p.unk in phonemes:
@@ -109,19 +199,15 @@ def generate_to_wav(
             "cannot pronounce yet. Try simpler English text."
         )
     phonemes = " ".join(phonemes.split())
+    chunks = chunk_phonemes(phonemes)
+    if not chunks:
+        raise ValueError("The text did not produce any speech sounds.")
     g2p_elapsed = time.perf_counter() - g2p_started
 
     report("Loading the local speech model")
     model_started = time.perf_counter()
-    session = ort.InferenceSession(
-        str(model_path), providers=["CPUExecutionProvider"]
-    )
+    session, vocab = load_session(model_path)
     model_loaded = time.perf_counter()
-    metadata = session.get_modelmeta().custom_metadata_map
-    embedded_config = metadata.get(VOCAB_METADATA_KEY)
-    if not embedded_config:
-        raise RuntimeError(f"Model has no {VOCAB_METADATA_KEY!r} vocabulary metadata.")
-    vocab = json.loads(embedded_config)["vocab"]
     missing = sorted(set(phonemes) - vocab.keys())
     if missing:
         raise ValueError(f"English phonemes missing from the model vocabulary: {missing!r}")
@@ -131,33 +217,33 @@ def generate_to_wav(
             raise ValueError(f"Voice {voice!r} was not found in the local voice pack.")
         voice_style = voices[voice]
 
-    tokens = [vocab[char] for char in phonemes]
-    if not tokens:
-        raise ValueError("The text did not produce any speech sounds.")
-    if len(tokens) > len(voice_style):
-        raise ValueError(
-            f"This version supports up to {len(voice_style)} phonemes per render. "
-            "Shorten the text and try again."
-        )
-
     inputs_info = {item.name: item.type for item in session.get_inputs()}
     token_input = "input_ids" if "input_ids" in inputs_info else "tokens"
     dtype = {name: ORT_DTYPES.get(kind, np.float32) for name, kind in inputs_info.items()}
-    inputs = {
-        token_input: np.asarray([[0, *tokens, 0]], dtype=dtype[token_input]),
-        "style": np.asarray(
-            voice_style[min(len(tokens), len(voice_style)) - 1],
-            dtype=dtype["style"],
-        ),
-        "speed": np.asarray([speed], dtype=dtype["speed"]),
-    }
+    pause = np.zeros(int(PAUSE_SECONDS * SAMPLE_RATE), dtype=np.float32)
+    pieces: list[np.ndarray] = []
+    first_chunk_seconds = None
 
-    report("Generating speech on this PC")
-    audio = np.asarray(session.run(None, inputs)[0]).ravel()
+    for index, chunk in enumerate(chunks, start=1):
+        report(f"Generating speech on this PC ({index}/{len(chunks)})")
+        tokens = [vocab[char] for char in chunk]
+        inputs = {
+            token_input: np.asarray([[0, *tokens, 0]], dtype=dtype[token_input]),
+            "style": np.asarray(voice_style[len(tokens) - 1], dtype=dtype["style"]),
+            "speed": np.asarray([speed], dtype=dtype["speed"]),
+        }
+        audio = np.asarray(session.run(None, inputs)[0], dtype=np.float32).ravel()
+        if index < len(chunks):
+            audio = np.concatenate([audio, pause])
+        pieces.append(audio)
+        if first_chunk_seconds is None:
+            first_chunk_seconds = time.perf_counter() - started
+        if on_chunk:
+            on_chunk(audio)
     generated = time.perf_counter()
 
     report("Saving WAV preview")
-    write_wav(output, audio, SAMPLE_RATE)
+    write_wav(output, np.concatenate(pieces), SAMPLE_RATE)
     loaded_gpl = [
         name for name in ("phonemizer", "espeakng_loader") if name in sys.modules
     ]
@@ -173,9 +259,11 @@ def generate_to_wav(
         "frames": frame_count,
         "duration": frame_count / sample_rate,
         "phonemes": len(phonemes),
+        "chunks": len(chunks),
         "g2p_seconds": g2p_elapsed,
         "model_load_seconds": model_loaded - model_started,
         "synthesis_seconds": generated - model_loaded,
+        "first_chunk_seconds": first_chunk_seconds,
         "providers": session.get_providers(),
         "gpl_modules": loaded_gpl,
     }
@@ -215,7 +303,7 @@ def main() -> int:
     with wave.open(str(result["path"]), "rb") as wav_file:
         print(f"WAV: {result['path']}")
         print(f"Format: {wav_file.getparams()}")
-    print(f"Misaki phonemes: {result['phonemes']}; vocabulary misses: 0")
+    print(f"Misaki phonemes: {result['phonemes']} in {result['chunks']} chunk(s); vocabulary misses: 0")
     print(f"Execution providers: {result['providers']}")
     print(f"GPL phonemizer modules loaded: {result['gpl_modules']}")
     print(

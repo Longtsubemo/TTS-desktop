@@ -8,6 +8,7 @@ Lilt is an offline Windows text-to-speech desktop prototype. It turns English te
 
 - PySide6 desktop interface with English voice selection and speaking-speed control.
 - Offline generation through ONNX Runtime on CPU.
+- Streaming preview: the first sentence starts playing while later sentences are still generating.
 - WAV preview with play, pause, stop, seek, and volume controls.
 - WAV export through a Save dialog.
 - Offline expansion of common clock times and date formats.
@@ -15,7 +16,7 @@ Lilt is an offline Windows text-to-speech desktop prototype. It turns English te
 
 ## Current limitations
 
-- English only; one render is limited to 510 phonemes. Long text is not chunked.
+- English only. Long text is split into sentence chunks of up to 510 phonemes (long sentences break at commas, then between words) and joined with a 0.15 s pause.
 - The model and voice pack are large downloads and are not stored in this Git repository. Follow [SETUP.md](SETUP.md) to get them.
 - There is no installer. Clean-machine startup, playback, and export still need verification.
 - Licensing and speaker-provenance work remains before commercial distribution. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [the model notes](assets/models/README.md).
