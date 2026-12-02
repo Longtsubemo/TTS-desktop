@@ -34,8 +34,8 @@ For a quick launch after setup:
 ## Project layout
 
 - `app/` — PySide6 desktop application.
-- `engine/poc/` — direct Misaki-to-Kokoro ONNX inference and text normalization.
-- `engine/poc/vendor/misaki/` — small English-only Misaki source subset and its notices.
+- `engine/` — direct Misaki-to-Kokoro ONNX inference and text normalization.
+- `engine/vendor/misaki/` — small English-only Misaki source subset and its notices.
 - `assets/models/` — model download instructions and SHA-256 checksums; model binaries are downloaded separately.
 - `tests/` — text normalization and desktop flow regression tests.
 - `build_windows.ps1`, `Lilt.spec` — PyInstaller one-folder build for Windows.

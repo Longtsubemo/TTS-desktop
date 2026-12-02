@@ -23,7 +23,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from app.main import MainWindow
-from engine.poc.generate_misaki import generate_to_wav
+from engine.generate_misaki import generate_to_wav
 
 
 MODEL_ASSETS = (ROOT / "assets/models/kokoro-v1.0.onnx").is_file() and (

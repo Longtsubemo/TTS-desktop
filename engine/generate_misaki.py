@@ -17,7 +17,7 @@ import onnxruntime as ort
 import spacy
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 VENDOR = Path(__file__).resolve().parent / "vendor"
 MODEL = ROOT / "assets" / "models" / "kokoro-v1.0.onnx"
 VOICES = ROOT / "assets" / "models" / "voices-v1.0.bin"
@@ -186,7 +186,7 @@ def generate_to_wav(
 
     if str(ROOT) not in sys.path:
         sys.path.insert(0, str(ROOT))
-    from engine.poc.text_normalizer import normalize_english_text
+    from engine.text_normalizer import normalize_english_text
 
     report("Preparing pronunciation")
     g2p_started = time.perf_counter()

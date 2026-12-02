@@ -9,12 +9,12 @@ import wave
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-for path in (ROOT, ROOT / "engine" / "poc" / "vendor"):
+for path in (ROOT, ROOT / "engine" / "vendor"):
     if str(path) not in sys.path:
         sys.path.insert(0, str(path))
 
 from misaki import en
-from engine.poc.generate_misaki import (
+from engine.generate_misaki import (
     MAX_PHONEMES,
     MODEL,
     VOICES,
@@ -22,7 +22,7 @@ from engine.poc.generate_misaki import (
     chunk_phonemes,
     generate_to_wav,
 )
-from engine.poc.text_normalizer import normalize_english_text
+from engine.text_normalizer import normalize_english_text
 
 PARAGRAPH = (ROOT / "tests" / "data" / "paragraph_100_words.txt").read_text(encoding="utf-8")
 MODEL_ASSETS = MODEL.is_file() and VOICES.is_file()

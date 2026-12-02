@@ -6,13 +6,12 @@ This is a working inventory for the development prototype, not the final distrib
 | --- | --- | --- | --- |
 | Kokoro-82M ONNX model | Local `kokoro-v1.0.onnx` | Kokoro model repository and Kokoro-ONNX README identify the weights/model as Apache-2.0 | Preserve Apache-2.0 and attribution for the exact model revision; retain the disclosed training-source credits |
 | Kokoro ONNX voices | Local `voices-v1.0.bin` | Evidence supports Apache-2.0: upstream Hugging Face voice tensors are in the Apache-2.0 Kokoro model repository, and Kokoro-ONNX documents converting those tensors into the released NumPy archive | Include Apache-2.0 notices and pin source revisions. Before a paid release, request written confirmation of English voice-source provenance and performer/voice-likeness clearance; see `assets/models/README.md` |
-| Misaki English subset | Vendored 0.9.4 source subset | Apache-2.0; license and upstream source hash are in `engine/poc/vendor/misaki/` | Preserve license and record exactly which files are vendored |
+| Misaki English subset | Vendored 0.9.4 source subset | Apache-2.0; license and upstream source hash are in `engine/vendor/misaki/` | Preserve license and record exactly which files are vendored |
 | spaCy | `3.8.16` | MIT | Include license and inventory transitive packages |
 | `en_core_web_sm` | `3.8.0` model | Model metadata reports MIT; Explosion says it licensed OntoNotes for commercial release of this model | Include model license/attribution and pin exact artifact/hash |
 | `num2words` | `0.5.14` | LGPL-2.1-or-later | Include LGPL notice and preserve applicable source/relinking rights |
 | ONNX Runtime | `1.31.0` | MIT | Include license and inventory bundled runtime binaries |
 | PySide6 / Qt for Python | `6.10.3` Community Edition | Qt for Python identifies the Community Edition as LGPLv3/GPLv3 | Audit shipped modules and Qt Multimedia backend, include license texts/notices, and keep LGPL-covered components replaceable |
-| Original POC `phonemizer` / eSpeak stack | `requirements.lock.txt` only | Includes GPL-3.0-or-later components | Do not include in the commercial runtime unless separately reviewed and intentionally licensed |
 
 ## Primary references
 

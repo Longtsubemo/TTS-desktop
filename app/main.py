@@ -42,7 +42,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 MODEL_PATH = ROOT / "assets" / "models" / "kokoro-v1.0.onnx"
 VOICES_PATH = ROOT / "assets" / "models" / "voices-v1.0.bin"
-SAMPLE_RATE = 24_000  # Kokoro output rate; matches engine.poc.generate_misaki.SAMPLE_RATE.
+SAMPLE_RATE = 24_000  # Kokoro output rate; matches engine.generate_misaki.SAMPLE_RATE.
 STYLE = """
 QWidget {
     color: #222735;
@@ -128,7 +128,7 @@ def format_time(milliseconds: int) -> str:
 
 def _warm_up_engine() -> None:
     try:
-        from engine.poc.generate_misaki import warm_up
+        from engine.generate_misaki import warm_up
 
         warm_up(MODEL_PATH)
     except Exception:  # noqa: BLE001 - the first render reports the real error
@@ -263,7 +263,7 @@ class GenerationWorker(QThread):
 
     def run(self) -> None:
         try:
-            from engine.poc.generate_misaki import generate_to_wav, to_pcm16
+            from engine.generate_misaki import generate_to_wav, to_pcm16
 
             result = generate_to_wav(
                 text=self.text,
@@ -745,7 +745,7 @@ class MainWindow(QMainWindow):
 
 def main() -> int:
     if "--verify-bundle" in sys.argv[1:]:
-        from engine.poc.generate_misaki import generate_to_wav
+        from engine.generate_misaki import generate_to_wav
 
         with tempfile.TemporaryDirectory(prefix="lilt-verify-") as temp_dir:
             result = generate_to_wav(
