@@ -57,7 +57,7 @@ The expected hashes are pinned in that file. The downloads are not needed for Gi
 .\run_app.ps1
 ```
 
-Enter English text, select a voice and speed, then choose **Create audio**. The app stores its preview under the current user's local application data directory. Use **Save WAV** to choose an export location.
+Enter English text, select a voice and speed, then choose **Create audio**. The app stores its preview under the current user's local application data directory. Use **Save audio** to export WAV, MP3 or FLAC. If the status line says a word was spelled out, choose **Pronunciations…** and add a line such as `Priya = pree uh` or `Priya = /pɹˈijə/`; it applies from the next render.
 
 ## 5. Run tests
 
@@ -65,9 +65,9 @@ Enter English text, select a voice and speed, then choose **Create audio**. The 
 .\.venv-app\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-The suite exercises offline generation, playback controls and WAV export. It also checks missing-model and unsupported-pronunciation errors. Temporary test audio is written outside the repository.
+The suite exercises offline generation, streaming and playback controls, WAV/MP3/FLAC export and the pronunciation dictionary. It also checks missing-model errors and renders once with network sockets blocked. Streaming tests skip when there is no audio output device. Temporary test audio is written outside the repository.
 
-## 6. Build the portable Windows folder (optional)
+## 6. Build the portable folder and installer (optional)
 
 Install the pinned build tools and create the one-folder bundle:
 
@@ -76,7 +76,7 @@ pip --python .venv-app\Scripts\python.exe install -r requirements.build.txt
 .\build_windows.ps1
 ```
 
-The result is `dist\Lilt\Lilt.exe` with the model, voices, pronunciation data, Python runtime, Qt, and dependencies alongside it. The script runs an offline WAV inference check before it reports success. This is a portable folder, not an installer. Clean-machine operation and offline deployment still need separate verification.
+The result is `dist\Lilt\Lilt.exe` with the model, voices, pronunciation data, Python runtime, Qt, and dependencies alongside it. The script runs an offline inference check on the bundle and zips it to `dist\Lilt-windows-x64.zip`. If Inno Setup 6 is installed (`winget install JRSoftware.InnoSetup`), it also builds `dist\Lilt-setup-x64.exe`, installs it silently to a temp folder, checks the installed app and uninstalls it. Clean-machine operation and offline deployment still need separate verification.
 
 ## Notes on assets and licensing
 

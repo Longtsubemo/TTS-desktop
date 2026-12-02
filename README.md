@@ -1,8 +1,8 @@
 # Lilt
 
-Lilt is an offline Windows text-to-speech desktop prototype. It turns English text into a WAV using a local Kokoro ONNX model and a vendored English-only Misaki pronunciation component. Text processing and speech generation run on the user's computer; the app has no account, hosted API, or telemetry path.
+Lilt is an offline Windows text-to-speech desktop prototype. It turns English text into speech (WAV, MP3 or FLAC) using a local Kokoro ONNX model and a vendored English-only Misaki pronunciation component. Text processing and speech generation run on the user's computer; the app has no account, hosted API, or telemetry path.
 
-> **Status:** development prototype. The portable Windows folder builds and passes an offline inference check on the development PC. It has not yet been verified on a clean Windows machine, and it is not ready for paid distribution.
+> **Status:** development prototype. The portable folder and the installer build and pass an offline inference check on the development PC and in GitHub Actions (windows-latest). It has not yet been verified on a clean Windows machine, and it is not ready for paid distribution.
 
 ## Features
 
@@ -10,15 +10,18 @@ Lilt is an offline Windows text-to-speech desktop prototype. It turns English te
 - Offline generation through ONNX Runtime on CPU.
 - Streaming preview: the first sentence starts playing while later sentences are still generating.
 - WAV preview with play, pause, stop, seek, and volume controls.
-- WAV export through a Save dialog.
+- Export as WAV, MP3 or FLAC.
+- Windows installer (per user, no admin prompt) as well as a portable zip.
 - Offline expansion of common clock times and date formats.
-- Clear errors for unsupported words; no online or eSpeak pronunciation fallback.
+- Words missing from the offline dictionary are spelled out letter by letter and listed after each render; a user pronunciation dictionary (**Pronunciations…**) fixes them. There is no online or eSpeak fallback.
+- The model loads in the background once you start typing, so an idle window uses about 130 MB.
 
 ## Current limitations
 
 - English only. Long text is split into sentence chunks of up to 510 phonemes (long sentences break at commas, then between words) and joined with a 0.15 s pause.
 - The model and voice pack are large downloads and are not stored in this Git repository. Follow [SETUP.md](SETUP.md) to get them.
-- There is no installer. Clean-machine startup, playback, and export still need verification.
+- Clean-machine startup, playback, and export still need verification. The installer is not code-signed, so Windows SmartScreen will warn on first run.
+- Names the dictionary doesn't know are spelled out until you add them to the pronunciation dictionary.
 - Licensing and speaker-provenance work remains before commercial distribution. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [the model notes](assets/models/README.md).
 
 ## Getting started
@@ -37,11 +40,12 @@ For a quick launch after setup:
 - `engine/` — direct Misaki-to-Kokoro ONNX inference and text normalization.
 - `engine/vendor/misaki/` — small English-only Misaki source subset and its notices.
 - `assets/models/` — model download instructions and SHA-256 checksums; model binaries are downloaded separately.
-- `tests/` — text normalization and desktop flow regression tests.
-- `build_windows.ps1`, `Lilt.spec` — PyInstaller one-folder build for Windows.
+- `tests/` — engine, chunking, offline, pronunciation-dictionary and desktop flow tests.
+- `eval/` — Whisper round-trip pronunciation evaluation (dev-only).
+- `build_windows.ps1`, `Lilt.spec`, `packaging/Lilt.iss` — PyInstaller one-folder build, zip and Inno Setup installer.
 
 ## Development status
 
-The current test suite covers local generation, UI responsiveness, playback and WAV export, missing model files, unsupported pronunciation, and normalization of common dates and times. Run it as described in [SETUP.md](SETUP.md); the desktop integration test requires the local model assets.
+The test suite (29 tests) covers local generation, sentence chunking, model caching, streaming playback, UI responsiveness, WAV/MP3/FLAC export, the pronunciation dictionary, missing model files, a socket-blocked offline render, and normalization of common dates and times. GitHub Actions runs it on windows-latest and then builds and verifies the bundle. Run it as described in [SETUP.md](SETUP.md); the desktop integration test requires the local model assets.
 
-The portable bundle is approximately 732 MB on the development machine. The exact size depends on the frozen runtime and should be remeasured for each build. No minimum hardware or clean-machine compatibility claim is made yet.
+The portable folder is about 571 MB (415.8 MB zipped; the installer is 384.8 MB) on the development machine. The exact size depends on the frozen runtime and should be remeasured for each build. No minimum hardware or clean-machine compatibility claim is made yet.
