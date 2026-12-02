@@ -1,3 +1,4 @@
 # Desktop UI plus the direct offline Misaki/Kokoro inference stack.
 -r requirements.engine.txt
 PySide6==6.10.3
+soundfile==0.14.0

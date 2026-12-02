@@ -127,6 +127,20 @@ def voice_label(voice_id: str) -> str:
     return f"{name}  ·  {family}"
 
 
+EXPORT_FORMATS = {".wav": "WAV audio (*.wav)", ".mp3": "MP3 audio (*.mp3)", ".flac": "FLAC audio (*.flac)"}
+
+
+def export_audio(preview: Path, destination: Path) -> None:
+    """Copy the WAV preview, or encode it as MP3/FLAC by the destination's suffix."""
+    if destination.suffix.lower() == ".wav":
+        shutil.copy2(preview, destination)
+        return
+    import soundfile  # libsndfile encodes MP3 (LAME) and FLAC offline
+
+    audio, rate = soundfile.read(preview, dtype="int16")
+    soundfile.write(destination, audio, rate)
+
+
 def format_time(milliseconds: int) -> str:
     seconds = max(0, milliseconds // 1000)
     return f"{seconds // 60:02d}:{seconds % 60:02d}"
@@ -554,9 +568,9 @@ class MainWindow(QMainWindow):
         self.volume_slider.setValue(82)
         self.volume_slider.setFixedWidth(76)
         self.volume_slider.valueChanged.connect(self._volume_changed)
-        self.save_button = QPushButton("Save WAV")
+        self.save_button = QPushButton("Save audio")
         self.save_button.setEnabled(False)
-        self.save_button.clicked.connect(self._save_wav)
+        self.save_button.clicked.connect(self._save_audio)
         controls.addWidget(self.play_button)
         controls.addWidget(self.stop_button)
         controls.addWidget(self.seek_slider, 1)
@@ -746,26 +760,27 @@ class MainWindow(QMainWindow):
             self.player.play()
         self.scrubbing = False
 
-    def _save_wav(self) -> None:
+    def _save_audio(self) -> None:
         if not self.preview_path.is_file():
             return
-        destination, _ = QFileDialog.getSaveFileName(
+        destination, chosen_filter = QFileDialog.getSaveFileName(
             self,
             "Save generated audio",
             str(Path.home() / "speech.wav"),
-            "WAV audio (*.wav)",
+            ";;".join(EXPORT_FORMATS.values()),
         )
         if not destination:
             return
         destination_path = Path(destination)
-        if destination_path.suffix.lower() != ".wav":
-            destination_path = destination_path.with_suffix(".wav")
+        if destination_path.suffix.lower() not in EXPORT_FORMATS:
+            suffix = next((key for key, label in EXPORT_FORMATS.items() if label == chosen_filter), ".wav")
+            destination_path = destination_path.with_name(destination_path.name + suffix)
         try:
-            shutil.copy2(self.preview_path, destination_path)
-        except OSError as exc:
-            QMessageBox.critical(self, "Could not save WAV", str(exc))
+            export_audio(self.preview_path, destination_path)
+        except Exception as exc:  # OSError or a libsndfile encoding error
+            QMessageBox.critical(self, "Could not save audio", str(exc))
             return
-        self._set_status(f"Saved WAV · {destination_path.name}")
+        self._set_status(f"Saved {destination_path.suffix[1:].upper()} · {destination_path.name}")
 
     def _playback_error(self, _error, message: str) -> None:
         if message:
@@ -812,6 +827,11 @@ def main() -> int:
             if player.duration() <= 0:
                 raise RuntimeError(f"The media backend could not open the WAV: {player.errorString()}")
             player.setSource(QUrl())
+            for suffix in (".mp3", ".flac"):
+                encoded = Path(temp_dir) / f"verification{suffix}"
+                export_audio(Path(result["path"]), encoded)
+                if encoded.stat().st_size <= 0:
+                    raise RuntimeError(f"Could not encode {suffix} audio in the bundle.")
             if not QMediaDevices.defaultAudioOutput().isNull():
                 stream = LiveStream(0.0)
                 stream.feed(bytes(4800))

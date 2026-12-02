@@ -156,6 +156,23 @@ class DesktopFlowTest(unittest.TestCase):
                     QTest.mouseClick(window.save_button, Qt.MouseButton.LeftButton)
                 self.assertTrue(export_path.is_file())
                 self.assertEqual(export_path.stat().st_size, preview_path.stat().st_size)
+
+                # MP3 and FLAC are encoded from the preview; a bare name gets the chosen filter's suffix.
+                import soundfile
+
+                for name, chosen, suffix in (
+                    ("exported", "MP3 audio (*.mp3)", ".mp3"),
+                    ("exported.flac", "FLAC audio (*.flac)", ".flac"),
+                ):
+                    with patch(
+                        "app.main.QFileDialog.getSaveFileName",
+                        return_value=(str(temp_path / name), chosen),
+                    ):
+                        QTest.mouseClick(window.save_button, Qt.MouseButton.LeftButton)
+                    encoded = soundfile.info(temp_path / f"exported{suffix}")
+                    self.assertEqual(encoded.samplerate, 24_000)
+                    self.assertAlmostEqual(encoded.frames, params.nframes, delta=2400)  # MP3 frame padding
+                    self.assertIn(suffix[1:].upper(), window.status.text())
             finally:
                 if window.worker is not None and window.worker.isRunning():
                     window.worker.wait(10_000)
