@@ -12,3 +12,4 @@ dist/
 assets/models/*
 !assets/models/README.md
 !assets/models/SHA256SUMS.txt
+docs/demo/*.mp4

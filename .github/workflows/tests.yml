@@ -16,10 +16,15 @@ jobs:
         with:
           python-version: "3.13"
           cache: pip
-          cache-dependency-path: requirements.desktop.lock.txt
+          cache-dependency-path: |
+            requirements.desktop.lock.txt
+            requirements.build.txt
 
+      # build_windows.ps1 expects the app environment at .venv-app.
       - name: Install dependencies
-        run: python -m pip install -r requirements.desktop.lock.txt
+        run: |
+          python -m venv .venv-app
+          .venv-app\Scripts\python.exe -m pip install -r requirements.desktop.lock.txt -r requirements.build.txt
 
       # The Kokoro model and voice pack (~354 MB) are not in git. They are cached
       # by checksum file; if the download fails, the tests that need them skip.
@@ -56,4 +61,9 @@ jobs:
           }
 
       - name: Run tests
-        run: python -m unittest discover -s tests -v
+        run: .venv-app\Scripts\python.exe -m unittest discover -s tests -v
+
+      - name: Build and verify the portable bundle
+        if: hashFiles('assets/models/kokoro-v1.0.onnx', 'assets/models/voices-v1.0.bin') != ''
+        shell: pwsh
+        run: ./build_windows.ps1

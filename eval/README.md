@@ -16,5 +16,5 @@ The first run downloads the Whisper model from Hugging Face. Rendering itself st
 ## How to read the numbers
 
 - WER counts Whisper's own mistakes too, so it is an upper bound on mispronunciations. Spelling differences that the normalizer doesn't cover count as errors too. For example, "2345" for "23:45" counts as 3 errors.
-- Sentences the strict offline G2P refuses (unknown names, with no eSpeak fallback) are reported as render failures, not scored.
+- Words missing from the offline lexicon are spelled out letter by letter, so names like "Chen" or "Patel" score as errors (Whisper hears "C.H.E.N."). Before spell-out was added, those 6 sentences failed to render and were left out, which is why the earlier 0.50% covered only 94 sentences. Sentences that still cannot be rendered (letters the lexicon cannot spell) are reported as render failures, not scored.
 - **Normalizer history:** the first run (2026-12-02, same commit and model) scored **5.04% WER**. Most of those errors were Whisper writing clock times as `9.30`, writing `p.m.` (split into two tokens), and abbreviating `Jan.`. The normalizer now maps these forms for both reference and hypothesis, with self-checks in `_self_check()`. The rerun scored **0.50% WER**. No audio or app code changed between the two runs.

@@ -9,12 +9,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-VENDOR = ROOT / "engine" / "poc" / "vendor"
+VENDOR = ROOT / "engine" / "vendor"
 if str(VENDOR) not in sys.path:
     sys.path.insert(0, str(VENDOR))
 
 from misaki import en
-from engine.poc.text_normalizer import normalize_english_text
+from engine.text_normalizer import normalize_english_text
 
 
 class TextNormalizerTest(unittest.TestCase):
