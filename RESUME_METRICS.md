@@ -54,8 +54,8 @@ Two side effects are worth knowing:
 | Portable folder | 568,129,624 bytes, 323 files | 570,737,849 bytes, 326 files (+2.4 MB libsndfile) |
 | Zip | 414,708,646 bytes | 415,820,635 bytes (local); 416,588,014 bytes on the CI runner |
 | Installer | None | **384,814,054 bytes** (Inno Setup 6.7.3, LZMA2 solid, per-user). The build installs it silently, runs `--verify-bundle` on the installed app and uninstalls: passed |
-| Automated tests | 21 | **29**, all passing locally |
-| CI | Tests only | Run `46932818404` on windows-latest: 29 ran, 27 passed, 2 skipped (no audio device on the runner), then the bundle was built and passed `--verify-bundle` |
+| Automated tests | 21 | **30**, all passing locally (29 before the chunk-packing test was added) |
+| CI | Tests only | Run `46935136481` on windows-latest at `b060bf4`: 30 ran, 28 passed, 2 skipped (no audio device on the runner). It then built the bundle, which passed `--verify-bundle`, and built the installer, which passed the install / verify / uninstall check |
 
 **Packing sentences into bigger chunks (adopted after a listening test).** The first sentence stays alone so audio starts fast. Later sentences are packed together, and each chunk is at most twice as long as the one before it. Medians of 3 warm renders:
 
@@ -73,15 +73,31 @@ The 4.30× figure for 1,000 words in the table above and in section 4 was measur
 
 ---
 
+## First public release (v0.1.0, 2026-12-14)
+
+| Item | Measured |
+|---|---|
+| Release | [v0.1.0](https://github.com/Longtsubemo/TTS-desktop/releases/tag/v0.1.0), published 2026-12-14 08:30 UTC from `7609cbc`. It's a full release, not a pre-release, so `releases/latest` points to it |
+| `Lilt-setup-x64.exe` | 384,826,828 bytes. Rebuilt from `b060bf4`; the build's silent install / `--verify-bundle` / uninstall check passed |
+| `Lilt-windows-x64.zip` | 415,818,913 bytes |
+| `lilt-demo.mp4` | 391,906 bytes, 23.1 s, 1524×1000 H.264 + AAC, with the generated voice as the audio track |
+| README media | `docs/demo/lilt-demo.gif`: 74,506 bytes, 9 s, 820×538, 10 fps. `docs/demo/screenshot.png`: 66,555 bytes |
+| How the demo was made | `scripts/record_demo.py` drives the real app window: it types a 35-word passage, clicks **Create audio** and lets the live stream play. It captures frames with `QWidget.grab()` at 15 fps with their real timestamps, and ffmpeg adds the rendered WAV at the moment the first chunk arrived. No screen recorder is used. In the recording the voice is audible from 5.4 s; most of that is the scripted typing before the click |
+| License | Lilt's own code is MIT from `a0a7c94` (after the v0.1.0 tag). Vendored and third-party parts keep their own licenses |
+| Downloads | At publication: installer 1, zip 1, video 2; 0 stars, 0 forks. These counts include the developer's own checks, so they are **not** user numbers yet |
+
+---
+
 ## 1. Project summary
 
-Lilt is an offline Windows desktop text-to-speech app. You type English text of any length and pick one of 28 voices and a speed. It speaks the first sentence within about a second, keeps generating the rest on the local CPU, and exports one WAV. It makes no network calls; a socket-blocked test checks this. It turns text into phonemes with a vendored English-only Misaki G2P that has a strict no-fallback policy, splits the phonemes into sentence chunks that fit Kokoro's 510-phoneme limit, and runs Kokoro-82M through ONNX Runtime.
+Lilt is an offline Windows desktop text-to-speech app. You type English text of any length and pick one of 28 voices and a speed. It speaks the first sentence within about a second, keeps generating the rest on the local CPU, and exports WAV, MP3 or FLAC. It ships as a per-user installer and a portable zip on GitHub Releases. It makes no network calls; a socket-blocked test checks this. It turns text into phonemes with a vendored English-only Misaki G2P. Words missing from its lexicon are spelled out letter by letter (no online or eSpeak fallback), and a user pronunciation dictionary can override them. It packs whole sentences into chunks that fit Kokoro's 510-phoneme limit (the first sentence alone, so audio starts fast), and runs Kokoro-82M through ONNX Runtime.
 
 **Stack:**
 - **App and UI:** Python 3.13, PySide6 / Qt 6.10 (Widgets, QtMultimedia `QMediaPlayer` + `QAudioSink`, QThread).
 - **Speech pipeline:** ONNX Runtime 1.31 (CPUExecutionProvider), Kokoro v1.0 ONNX, Misaki 0.9.4 (vendored subset), spaCy 3.8 + en_core_web_sm, num2words, NumPy, `wave`.
 - **Testing and CI:** unittest + QtTest, GitHub Actions (windows-latest).
-- **Packaging:** PyInstaller 6.22.
+- **Packaging:** PyInstaller 6.22, Inno Setup 6.7 installer, GitHub Releases.
+- **Audio export:** soundfile 0.14 / libsndfile 1.2.2 (MP3, FLAC).
 - **Dev-only evaluation:** faster-whisper 1.2.1.
 
 ## 2. Codebase size (after)
@@ -187,16 +203,19 @@ FFmpeg was kept: with the Windows Media Foundation backend, a seek right after p
 
 | Metric | Value |
 |---|---|
-| Commits | **12** total: 1 original, plus 11 in this round on `lilt-improvements` (`c8a2978` … `f41a9ed`) |
-| Timeline (git) | First commit 2026-11-14 01:11 +0530 → last commit 2026-12-02 04:56 +0530. This round ran 2026-12-02 03:50 → 04:56 +0530. |
+| Commits | **24** total: 1 original, 12 on `lilt-improvements` (PR #1), and 11 on `lilt-followups` (PR #2, `8607f0f` … `a0a7c94`) |
+| Timeline (git) | First commit 2026-11-14 01:11 +0530. The improvements round ran 2026-12-02 03:50 → 04:56 +0530. The follow-up round ran 2026-12-02 22:33 → 23:26 +0530. The release commits are from 2026-12-14 13:57 and 14:25 +0530. |
+| Pull requests | 2 open, neither merged yet. CI is green on both |
+| Release | v0.1.0 on GitHub Releases: installer, portable zip and demo video |
 
 ## 8. Suggested resume bullets
 
 - Built **Lilt**, an offline Windows text-to-speech app (PySide6, ONNX Runtime, Kokoro-82M) that narrates 1,000-word documents **3.5× faster than real time** on a laptop CPU.
 - Cut time-to-first-audio from **10.4 s to 0.92 s** by streaming sentence chunks through a threaded `QAudioSink` during generation, with UI stalls held under **25 ms**.
 - Shrank the PyInstaller bundle **22% (729 → 568 MB)** and peak RAM **32% (1,045 → 706 MB)** by pruning unused Qt modules and sources, and by chunked inference.
-- Grew the test suite from **7 to 29 tests**, with GitHub Actions building and verifying the Windows bundle. Proved **zero network calls** with a socket-blocked test, and measured pronunciation with a local Whisper round-trip evaluation (**2.4% WER** over 100 sentences, 0 render failures).
+- Grew the test suite from **7 to 30 tests**, with GitHub Actions building and verifying the Windows bundle. Proved **zero network calls** with a socket-blocked test, and measured pronunciation with a local Whisper round-trip evaluation (**2.4% WER** over 100 sentences, 0 render failures).
 - Cut idle memory **81% (699 → 131 MB)** by loading the model on the first keystroke, and shipped a **385 MB** per-user Inno Setup installer with WAV/MP3/FLAC export.
+- Published **v0.1.0** on GitHub Releases with an installer, a portable zip and a scripted demo video. The demo is recorded by driving the real app, so it can be re-recorded after UI changes.
 
 ## 9. Not measured yet (don't claim these)
 
@@ -212,4 +231,4 @@ FFmpeg was kept: with the Windows Media Foundation backend, a seek right after p
 | Idle RAM of the packaged exe | The 699 → 131 MB figure is from a dev launch. Sample `Lilt.exe` 10 s after launch for both versions. |
 | Test coverage % | `coverage run -m unittest discover -s tests` and then `coverage report`. |
 | Installer on a clean machine | Install `Lilt-setup-x64.exe` on a fresh Windows VM, including the SmartScreen prompt for an unsigned installer. |
-| Users, downloads, stars | Nothing is published. Release it, then use GitHub release download counts. |
+| Users, downloads, stars | v0.1.0 is published, but the counts at publication (installer 1, zip 1) are the developer's own checks. Re-read them in a few weeks: `gh release view v0.1.0 --json assets`. |
