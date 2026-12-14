@@ -25,6 +25,7 @@ if ($LASTEXITCODE -ne 0) {
 
 $Bundle = Join-Path $Root 'dist\Lilt'
 Copy-Item -LiteralPath (Join-Path $Root 'THIRD_PARTY_NOTICES.md') -Destination $Bundle -Force
+Copy-Item -LiteralPath (Join-Path $Root 'LICENSE') -Destination (Join-Path $Bundle 'LICENSE.txt') -Force
 Copy-Item -LiteralPath (Join-Path $Root 'packaging\README.txt') -Destination $Bundle -Force
 # Lilt.exe is a windowed app, so wait for it explicitly to read its exit code.
 $Verify = Start-Process -FilePath (Join-Path $Bundle 'Lilt.exe') -ArgumentList '--verify-bundle' -Wait -PassThru -NoNewWindow

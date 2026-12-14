@@ -59,6 +59,10 @@ For a quick launch after setup:
 
 ## Development status
 
-The test suite (29 tests) covers local generation, sentence chunking, model caching, streaming playback, UI responsiveness, WAV/MP3/FLAC export, the pronunciation dictionary, missing model files, a socket-blocked offline render, and normalization of common dates and times. GitHub Actions runs it on windows-latest and then builds and verifies the bundle. Run it as described in [SETUP.md](SETUP.md); the desktop integration test requires the local model assets.
+The test suite (30 tests) covers local generation, sentence chunking, model caching, streaming playback, UI responsiveness, WAV/MP3/FLAC export, the pronunciation dictionary, missing model files, a socket-blocked offline render, and normalization of common dates and times. GitHub Actions runs it on windows-latest and then builds and verifies the bundle. Run it as described in [SETUP.md](SETUP.md); the desktop integration test requires the local model assets.
 
 The portable folder is about 571 MB (415.8 MB zipped; the installer is 384.8 MB) on the development machine. The exact size depends on the frozen runtime and should be remeasured for each build. No minimum hardware or clean-machine compatibility claim is made yet.
+
+## License
+
+Lilt's own code is released under the [MIT License](LICENSE). This covers everything in the repository except the vendored Misaki subset in `engine/vendor/misaki/` (Apache-2.0) and the third-party components the app depends on or bundles. Those include the Kokoro model and voices, PySide6/Qt, spaCy, ONNX Runtime, num2words and libsndfile, and each keeps its own license. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
