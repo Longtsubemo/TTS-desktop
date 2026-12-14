@@ -4,6 +4,19 @@ Lilt is an offline Windows text-to-speech desktop prototype. It turns English te
 
 > **Status:** development prototype. The portable folder and the installer build and pass an offline inference check on the development PC and in GitHub Actions (windows-latest). It has not yet been verified on a clean Windows machine, and it is not ready for paid distribution.
 
+![Lilt typing a passage, creating audio and playing it back](docs/demo/lilt-demo.gif)
+
+**[Watch the demo with sound (MP4)](https://github.com/Longtsubemo/TTS-desktop/releases/download/v0.1.0/lilt-demo.mp4)**
+
+## Download
+
+Get the latest build from [Releases](https://github.com/Longtsubemo/TTS-desktop/releases/latest). It runs on Windows 10 or 11 (x64), with no Python, GPU or internet connection needed.
+
+- **`Lilt-setup-x64.exe`**: installer, about 385 MB. It installs for the current user only, so there's no admin prompt.
+- **`Lilt-windows-x64.zip`**: portable folder, about 416 MB. Unzip it and run `Lilt.exe`.
+
+The installer isn't code-signed yet, so Windows SmartScreen may show "Windows protected your PC". Choose **More info → Run anyway**.
+
 ## Features
 
 - PySide6 desktop interface with English voice selection and speaking-speed control.
