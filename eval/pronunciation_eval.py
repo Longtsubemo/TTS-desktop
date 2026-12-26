@@ -25,7 +25,7 @@ from num2words import num2words
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from engine.poc.text_normalizer import normalize_english_text  # noqa: E402
+from engine.text_normalizer import normalize_english_text  # noqa: E402
 
 ABBREVIATIONS = {"dr": "doctor", "mr": "mister", "mrs": "missus", "ms": "miz", "vs": "versus"}
 # Tokens dropped from both sides: "o'clock" is optional in speech ("ten PM"), and
@@ -110,7 +110,7 @@ def main() -> int:
     from faster_whisper import WhisperModel  # noqa: PLC0415 - dev-only dependency
     import faster_whisper  # noqa: PLC0415
 
-    from engine.poc.generate_misaki import generate_to_wav, warm_up  # noqa: PLC0415
+    from engine.generate_misaki import generate_to_wav, warm_up  # noqa: PLC0415
 
     with args.sentences.open(encoding="utf-8", newline="") as handle:
         rows = list(csv.DictReader(handle, delimiter="\t"))

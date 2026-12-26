@@ -34,7 +34,7 @@ from pathlib import Path  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from engine.poc.generate_misaki import generate_to_wav  # noqa: E402
+from engine.generate_misaki import generate_to_wav  # noqa: E402
 
 
 def main() -> int:

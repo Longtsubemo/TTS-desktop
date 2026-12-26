@@ -7,11 +7,12 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 import zipfile
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QStandardPaths, Qt, QThread, QTimer, QUrl, Signal, Slot
-from PySide6.QtGui import QCloseEvent, QFont
+from PySide6.QtGui import QCloseEvent, QDesktopServices, QFont
 from PySide6.QtMultimedia import (
     QtAudio,
     QAudioFormat,
@@ -42,7 +43,13 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 MODEL_PATH = ROOT / "assets" / "models" / "kokoro-v1.0.onnx"
 VOICES_PATH = ROOT / "assets" / "models" / "voices-v1.0.bin"
-SAMPLE_RATE = 24_000  # Kokoro output rate; matches engine.poc.generate_misaki.SAMPLE_RATE.
+SAMPLE_RATE = 24_000  # Kokoro output rate; matches engine.generate_misaki.SAMPLE_RATE.
+PRONUNCIATIONS_HEADER = """\
+# Lilt pronunciation dictionary. One entry per line:
+#   word = how to say it        (a respelling, e.g.  Priya = pree yah)
+#   word = /phonemes/           (Misaki phonemes, e.g.  Lilt = /lˈɪlt/)
+# Matching ignores case and only replaces whole words. Lines starting with # are ignored.
+"""
 STYLE = """
 QWidget {
     color: #222735;
@@ -121,6 +128,20 @@ def voice_label(voice_id: str) -> str:
     return f"{name}  ·  {family}"
 
 
+EXPORT_FORMATS = {".wav": "WAV audio (*.wav)", ".mp3": "MP3 audio (*.mp3)", ".flac": "FLAC audio (*.flac)"}
+
+
+def export_audio(preview: Path, destination: Path) -> None:
+    """Copy the WAV preview, or encode it as MP3/FLAC by the destination's suffix."""
+    if destination.suffix.lower() == ".wav":
+        shutil.copy2(preview, destination)
+        return
+    import soundfile  # libsndfile encodes MP3 (LAME) and FLAC offline
+
+    audio, rate = soundfile.read(preview, dtype="int16")
+    soundfile.write(destination, audio, rate)
+
+
 def format_time(milliseconds: int) -> str:
     seconds = max(0, milliseconds // 1000)
     return f"{seconds // 60:02d}:{seconds % 60:02d}"
@@ -128,7 +149,7 @@ def format_time(milliseconds: int) -> str:
 
 def _warm_up_engine() -> None:
     try:
-        from engine.poc.generate_misaki import warm_up
+        from engine.generate_misaki import warm_up
 
         warm_up(MODEL_PATH)
     except Exception:  # noqa: BLE001 - the first render reports the real error
@@ -254,16 +275,17 @@ class GenerationWorker(QThread):
     succeeded = Signal(object)
     failed = Signal(str)
 
-    def __init__(self, text: str, voice: str, speed: float, output: Path):
+    def __init__(self, text: str, voice: str, speed: float, output: Path, pronunciations: Path):
         super().__init__()
         self.text = text
         self.voice = voice
         self.speed = speed
         self.output = output
+        self.pronunciations = pronunciations
 
     def run(self) -> None:
         try:
-            from engine.poc.generate_misaki import generate_to_wav, to_pcm16
+            from engine.generate_misaki import generate_to_wav, load_pronunciations, to_pcm16
 
             result = generate_to_wav(
                 text=self.text,
@@ -274,6 +296,7 @@ class GenerationWorker(QThread):
                 voices_path=VOICES_PATH,
                 progress=self.progress.emit,
                 on_chunk=lambda audio: self.chunk_ready.emit(to_pcm16(audio).tobytes()),
+                pronunciations=load_pronunciations(self.pronunciations),
             )
         except Exception as exc:
             self.failed.emit(str(exc))
@@ -285,9 +308,15 @@ class MainWindow(QMainWindow):
     def __init__(self, preview_path: Path):
         super().__init__()
         self.preview_path = preview_path
+        self.pronunciations_path = preview_path.parent / "pronunciations.txt"
         self.worker: GenerationWorker | None = None
         self.stream: LiveStream | None = None
         self.scrubbing = False
+        self.warm_up_started = False
+        self.streamed_ms = 0  # audio handed to the live stream so far
+        self.stream_clock = QTimer(self)
+        self.stream_clock.setInterval(100)
+        self.stream_clock.timeout.connect(self._show_stream_time)
         self.voice_ids = voice_names(VOICES_PATH)
         self.assets_ready = MODEL_PATH.is_file() and VOICES_PATH.is_file() and bool(self.voice_ids)
 
@@ -306,10 +335,7 @@ class MainWindow(QMainWindow):
 
         self._build_ui()
         self._refresh_generate_state()
-        if self.assets_ready:
-            # Daemon thread, not QThread: it may outlive this window and must not block exit.
-            threading.Thread(target=_warm_up_engine, name="lilt-warm-up", daemon=True).start()
-        else:
+        if not self.assets_ready:
             self._set_status(
                 "Local model or voice files are missing from assets/models.",
                 error=True,
@@ -401,6 +427,10 @@ class MainWindow(QMainWindow):
         self.status.setObjectName("status")
         status_row.addWidget(self.status)
         status_row.addStretch()
+        pronunciations_button = QPushButton("Pronunciations…")
+        pronunciations_button.setToolTip("Tell Lilt how to say names and other unknown words.")
+        pronunciations_button.clicked.connect(self._open_pronunciations)
+        status_row.addWidget(pronunciations_button)
         self.generate_button = QPushButton("Create audio  →")
         self.generate_button.setObjectName("primary")
         self.generate_button.setMinimumWidth(160)
@@ -539,9 +569,9 @@ class MainWindow(QMainWindow):
         self.volume_slider.setValue(82)
         self.volume_slider.setFixedWidth(76)
         self.volume_slider.valueChanged.connect(self._volume_changed)
-        self.save_button = QPushButton("Save WAV")
+        self.save_button = QPushButton("Save audio")
         self.save_button.setEnabled(False)
-        self.save_button.clicked.connect(self._save_wav)
+        self.save_button.clicked.connect(self._save_audio)
         controls.addWidget(self.play_button)
         controls.addWidget(self.stop_button)
         controls.addWidget(self.seek_slider, 1)
@@ -555,6 +585,11 @@ class MainWindow(QMainWindow):
         words = self.editor.toPlainText().split()
         count = len(words)
         self.word_count.setText(f"{count} word" + ("" if count == 1 else "s"))
+        if count and self.assets_ready and not self.warm_up_started:
+            # Load the model once the user starts typing, not at launch, so an idle
+            # window stays small. Daemon thread: it must not block exit.
+            self.warm_up_started = True
+            threading.Thread(target=_warm_up_engine, name="lilt-warm-up", daemon=True).start()
         self._refresh_generate_state()
 
     def _speed_changed(self, value: int) -> None:
@@ -593,6 +628,7 @@ class MainWindow(QMainWindow):
             voice=str(self.voice_combo.currentData()),
             speed=self.speed_slider.value() / 100.0,
             output=self.preview_path,
+            pronunciations=self.pronunciations_path,
         )
         self.worker.progress.connect(self._set_status)
         self.worker.chunk_ready.connect(self._play_chunk)
@@ -609,6 +645,8 @@ class MainWindow(QMainWindow):
             return
         self.stream = LiveStream(self.volume_slider.value() / 100.0)
         self.stream.finished.connect(self._stream_finished)
+        self.streamed_ms = 0
+        self.stream_clock.start()
         self.play_button.setEnabled(True)
         self.stop_button.setEnabled(True)
         self._refresh_play_button()
@@ -617,6 +655,13 @@ class MainWindow(QMainWindow):
         self._open_stream()
         if self.stream is not None:
             self.stream.feed(pcm)
+            self.streamed_ms += len(pcm) * 1000 // (2 * SAMPLE_RATE)  # mono PCM16
+
+    def _show_stream_time(self) -> None:
+        if self.stream is None:
+            self.stream_clock.stop()
+            return
+        self._update_duration_label(self.stream.played_usecs // 1000, self.streamed_ms)
 
     def _stop_stream(self) -> None:
         if self.stream is not None:
@@ -650,7 +695,16 @@ class MainWindow(QMainWindow):
         self.stop_button.setEnabled(True)
         self.seek_slider.setEnabled(True)
         self.save_button.setEnabled(True)
-        self._set_status(f"Ready · {format_time(int(float(result['duration']) * 1000))} of audio created locally.")
+        message = f"Ready · {format_time(int(float(result['duration']) * 1000))} of audio created locally."
+        spelled = result.get("spelled_out") or []
+        if spelled:
+            message += f" Spelled out: {', '.join(spelled)} (fix in Pronunciations…)."
+        self._set_status(message)
+
+    def _open_pronunciations(self) -> None:
+        if not self.pronunciations_path.exists():
+            self.pronunciations_path.write_text(PRONUNCIATIONS_HEADER, encoding="utf-8")
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.pronunciations_path)))
 
     def _generation_failed(self, message: str) -> None:
         self._stop_stream()
@@ -707,26 +761,27 @@ class MainWindow(QMainWindow):
             self.player.play()
         self.scrubbing = False
 
-    def _save_wav(self) -> None:
+    def _save_audio(self) -> None:
         if not self.preview_path.is_file():
             return
-        destination, _ = QFileDialog.getSaveFileName(
+        destination, chosen_filter = QFileDialog.getSaveFileName(
             self,
             "Save generated audio",
             str(Path.home() / "speech.wav"),
-            "WAV audio (*.wav)",
+            ";;".join(EXPORT_FORMATS.values()),
         )
         if not destination:
             return
         destination_path = Path(destination)
-        if destination_path.suffix.lower() != ".wav":
-            destination_path = destination_path.with_suffix(".wav")
+        if destination_path.suffix.lower() not in EXPORT_FORMATS:
+            suffix = next((key for key, label in EXPORT_FORMATS.items() if label == chosen_filter), ".wav")
+            destination_path = destination_path.with_name(destination_path.name + suffix)
         try:
-            shutil.copy2(self.preview_path, destination_path)
-        except OSError as exc:
-            QMessageBox.critical(self, "Could not save WAV", str(exc))
+            export_audio(self.preview_path, destination_path)
+        except Exception as exc:  # OSError or a libsndfile encoding error
+            QMessageBox.critical(self, "Could not save audio", str(exc))
             return
-        self._set_status(f"Saved WAV · {destination_path.name}")
+        self._set_status(f"Saved {destination_path.suffix[1:].upper()} · {destination_path.name}")
 
     def _playback_error(self, _error, message: str) -> None:
         if message:
@@ -743,42 +798,57 @@ class MainWindow(QMainWindow):
         event.accept()
 
 
+def verify_bundle() -> None:
+    """Render, play back and encode once: the checks build_windows.ps1 runs on the bundle."""
+    from engine.generate_misaki import generate_to_wav
+
+    with tempfile.TemporaryDirectory(prefix="lilt-verify-") as temp_dir:
+        result = generate_to_wav(
+            text="Hello from the offline Lilt bundle.",
+            voice="af_heart",
+            speed=1.0,
+            output=Path(temp_dir) / "verification.wav",
+            model_path=MODEL_PATH,
+            voices_path=VOICES_PATH,
+        )
+        if result["providers"] != ["CPUExecutionProvider"] or result["frames"] <= 0:
+            raise RuntimeError("Packaged inference did not produce a CPU WAV preview.")
+        if len(voice_names(VOICES_PATH)) != 28:
+            raise RuntimeError("The packaged voice pack does not hold the 28 English voices.")
+
+        # The bundle leaves out unused Qt plugins: check that the
+        # preview player's media backend can still open the WAV.
+        app = QApplication(sys.argv[:1])
+        player = QMediaPlayer()
+        player.setSource(QUrl.fromLocalFile(str(result["path"])))
+        deadline = time.monotonic() + 10
+        while player.duration() <= 0 and time.monotonic() < deadline:
+            app.processEvents()
+            time.sleep(0.01)
+        if player.duration() <= 0:
+            raise RuntimeError(f"The media backend could not open the WAV: {player.errorString()}")
+        player.setSource(QUrl())
+        for suffix in (".mp3", ".flac"):
+            encoded = Path(temp_dir) / f"verification{suffix}"
+            export_audio(Path(result["path"]), encoded)
+            if encoded.stat().st_size <= 0:
+                raise RuntimeError(f"Could not encode {suffix} audio in the bundle.")
+        if not QMediaDevices.defaultAudioOutput().isNull():
+            stream = LiveStream(0.0)
+            stream.feed(bytes(4800))
+            stream.stop()  # waits for the audio thread, so error is set by now
+            if stream.error is not None:
+                raise RuntimeError(f"Live streaming audio failed: {stream.error}")
+
+
 def main() -> int:
     if "--verify-bundle" in sys.argv[1:]:
-        from engine.poc.generate_misaki import generate_to_wav
-
-        with tempfile.TemporaryDirectory(prefix="lilt-verify-") as temp_dir:
-            result = generate_to_wav(
-                text="Hello from the offline Lilt bundle.",
-                voice="af_heart",
-                speed=1.0,
-                output=Path(temp_dir) / "verification.wav",
-                model_path=MODEL_PATH,
-                voices_path=VOICES_PATH,
-            )
-            if result["providers"] != ["CPUExecutionProvider"] or result["frames"] <= 0:
-                raise RuntimeError("Packaged inference did not produce a CPU WAV preview.")
-            if len(voice_names(VOICES_PATH)) != 28:
-                raise RuntimeError("The packaged voice pack does not hold the 28 English voices.")
-
-            # The bundle leaves out unused Qt plugins: check that the
-            # preview player's media backend can still open the WAV.
-            app = QApplication(sys.argv[:1])
-            player = QMediaPlayer()
-            player.setSource(QUrl.fromLocalFile(str(result["path"])))
-            deadline = time.monotonic() + 10
-            while player.duration() <= 0 and time.monotonic() < deadline:
-                app.processEvents()
-                time.sleep(0.01)
-            if player.duration() <= 0:
-                raise RuntimeError(f"The media backend could not open the WAV: {player.errorString()}")
-            player.setSource(QUrl())
-            if not QMediaDevices.defaultAudioOutput().isNull():
-                stream = LiveStream(0.0)
-                stream.feed(bytes(4800))
-                stream.stop()  # waits for the audio thread, so error is set by now
-                if stream.error is not None:
-                    raise RuntimeError(f"Live streaming audio failed: {stream.error}")
+        try:
+            verify_bundle()
+        except Exception:
+            # The windowed build has no console; an uncaught error would open a blocking dialog.
+            (Path(tempfile.gettempdir()) / "lilt-verify-bundle.log").write_text(traceback.format_exc(), encoding="utf-8")
+            return 1
         return 0
 
     app = QApplication(sys.argv)

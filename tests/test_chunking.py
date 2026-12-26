@@ -9,20 +9,19 @@ import wave
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-for path in (ROOT, ROOT / "engine" / "poc" / "vendor"):
+for path in (ROOT, ROOT / "engine" / "vendor"):
     if str(path) not in sys.path:
         sys.path.insert(0, str(path))
 
-from misaki import en
-from engine.poc.generate_misaki import (
+from engine import generate_misaki
+from engine.generate_misaki import (
     MAX_PHONEMES,
     MODEL,
     VOICES,
-    StrictOfflineFallback,
     chunk_phonemes,
     generate_to_wav,
 )
-from engine.poc.text_normalizer import normalize_english_text
+from engine.text_normalizer import normalize_english_text
 
 PARAGRAPH = (ROOT / "tests" / "data" / "paragraph_100_words.txt").read_text(encoding="utf-8")
 MODEL_ASSETS = MODEL.is_file() and VOICES.is_file()
@@ -33,10 +32,15 @@ class ChunkBoundaryTest(unittest.TestCase):
         self.assertEqual(chunk_phonemes("həlˈO wˈɜɹld."), ["həlˈO wˈɜɹld."])
 
     def test_splits_at_sentence_punctuation(self) -> None:
+        # The first sentence stays alone; later ones are packed up to the limit.
         self.assertEqual(
             chunk_phonemes("wˈʌn. tˈu! θɹˈi? fˈɔɹ… fˈIv", limit=12),
-            ["wˈʌn.", "tˈu!", "θɹˈi?", "fˈɔɹ…", "fˈIv"],
+            ["wˈʌn.", "tˈu! θɹˈi?", "fˈɔɹ… fˈIv"],
         )
+
+    def test_packed_chunks_at_most_double_in_length(self) -> None:
+        chunks = chunk_phonemes(" ".join(["aaaaaaaaa."] * 10))
+        self.assertEqual([len(chunk) for chunk in chunks], [10, 21, 43, 32])
 
     def test_splits_after_closing_quote(self) -> None:
         self.assertEqual(chunk_phonemes("“jˈɛs.” nˈO.", limit=7), ["“jˈɛs.”", "nˈO."])
@@ -70,7 +74,7 @@ class ChunkBoundaryTest(unittest.TestCase):
 class LongInputTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.g2p = en.G2P(trf=False, british=False, fallback=StrictOfflineFallback())
+        cls.g2p = generate_misaki._get_g2p()
 
     def test_1000_word_input_chunks_within_limit_without_losing_phonemes(self) -> None:
         text = " ".join([PARAGRAPH.strip()] * 10)
@@ -83,8 +87,10 @@ class LongInputTest(unittest.TestCase):
 
         self.assertEqual(" ".join(chunks), phonemes)
         self.assertTrue(all(0 < len(chunk) <= MAX_PHONEMES for chunk in chunks))
-        # The paragraph has 6 sentences, all shorter than the limit.
-        self.assertEqual(len(chunks), 60)
+        # 60 sentences, all shorter than the limit: the first stays alone, the rest are packed.
+        self.assertEqual(len(chunks), 15)
+        self.assertEqual(chunks[0], phonemes[: len(chunks[0])])
+        self.assertTrue(chunks[0].endswith("."))
 
     @unittest.skipUnless(MODEL_ASSETS, "needs the local Kokoro model and voice pack")
     def test_text_over_the_old_limit_renders_as_one_wav(self) -> None:
@@ -99,8 +105,8 @@ class LongInputTest(unittest.TestCase):
                 on_chunk=lambda audio: received.append(len(audio)),
             )
             self.assertGreater(result["phonemes"], MAX_PHONEMES)
-            self.assertEqual(result["chunks"], 6)
-            self.assertEqual(len(received), 6)
+            self.assertEqual(result["chunks"], 4)
+            self.assertEqual(len(received), 4)
             with wave.open(str(output), "rb") as wav_file:
                 self.assertEqual(wav_file.getnframes(), sum(received))
                 self.assertEqual(wav_file.getframerate(), 24_000)

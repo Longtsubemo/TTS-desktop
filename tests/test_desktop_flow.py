@@ -22,8 +22,8 @@ from PySide6.QtMultimedia import QMediaDevices
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-from app.main import MainWindow
-from engine.poc.generate_misaki import generate_to_wav
+from app.main import MainWindow, format_time
+from engine.generate_misaki import generate_to_wav
 
 
 MODEL_ASSETS = (ROOT / "assets/models/kokoro-v1.0.onnx").is_file() and (
@@ -156,6 +156,23 @@ class DesktopFlowTest(unittest.TestCase):
                     QTest.mouseClick(window.save_button, Qt.MouseButton.LeftButton)
                 self.assertTrue(export_path.is_file())
                 self.assertEqual(export_path.stat().st_size, preview_path.stat().st_size)
+
+                # MP3 and FLAC are encoded from the preview; a bare name gets the chosen filter's suffix.
+                import soundfile
+
+                for name, chosen, suffix in (
+                    ("exported", "MP3 audio (*.mp3)", ".mp3"),
+                    ("exported.flac", "FLAC audio (*.flac)", ".flac"),
+                ):
+                    with patch(
+                        "app.main.QFileDialog.getSaveFileName",
+                        return_value=(str(temp_path / name), chosen),
+                    ):
+                        QTest.mouseClick(window.save_button, Qt.MouseButton.LeftButton)
+                    encoded = soundfile.info(temp_path / f"exported{suffix}")
+                    self.assertEqual(encoded.samplerate, 24_000)
+                    self.assertAlmostEqual(encoded.frames, params.nframes, delta=2400)  # MP3 frame padding
+                    self.assertIn(suffix[1:].upper(), window.status.text())
             finally:
                 if window.worker is not None and window.worker.isRunning():
                     window.worker.wait(10_000)
@@ -201,9 +218,14 @@ class DesktopFlowTest(unittest.TestCase):
                 loop.exec()
 
                 self.assertNotIn("error", outcome)
-                self.assertEqual(outcome["result"]["chunks"], 6)
-                self.assertEqual(len(chunks), 6)
+                self.assertEqual(outcome["result"]["chunks"], 4)
+                self.assertEqual(len(chunks), 4)
                 self.assertGreater(played_before_done[0], 0, "nothing played before the render finished")
+                # The time label follows the live stream: total so far = every chunk fed.
+                QTest.qWait(250)
+                total = format_time(sum(chunks) * 1000 // (2 * 24_000))
+                self.assertTrue(window.duration_label.text().endswith(f"/ {total}"), window.duration_label.text())
+                self.assertFalse(window.duration_label.text().startswith("00:00"))
                 self.assertTrue(window.play_button.isEnabled())
                 window.play_button.click()
                 self.assertTrue(window.stream.paused)
@@ -292,7 +314,7 @@ class DesktopFlowTest(unittest.TestCase):
             warning_patch = patch("app.main.QMessageBox.warning")
             warning_mock = warning_patch.start()
             try:
-                window.editor.setPlainText("zzzznotaword")
+                window.editor.setPlainText("Привет")
                 self.assertTrue(window.generate_button.isEnabled())
                 window.generate_button.click()
                 worker = window.worker
@@ -306,7 +328,7 @@ class DesktopFlowTest(unittest.TestCase):
                     "the desktop did not surface the unsupported-pronunciation error",
                 )
                 self.assertIn("No offline pronunciation is available", window.status.text())
-                self.assertIn("does not use an online or eSpeak fallback", window.status.text())
+                self.assertIn("Add it to your pronunciation dictionary", window.status.text())
                 self.assertFalse(window.play_button.isEnabled())
                 self.assertFalse(window.save_button.isEnabled())
                 self.assertFalse(preview_path.exists())
@@ -320,6 +342,40 @@ class DesktopFlowTest(unittest.TestCase):
                 QTest.qWait(100)
                 window.close()
                 warning_patch.stop()
+
+    @needs_model
+    def test_model_loads_on_first_keystroke_not_at_launch(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="lilt-lazy-") as temp_dir, patch("app.main._warm_up_engine") as warm_up:
+            window = MainWindow(Path(temp_dir) / "preview.wav")
+            try:
+                QTest.qWait(50)
+                warm_up.assert_not_called()
+                window.editor.setPlainText("Hello")
+                window.editor.setPlainText("Hello there")
+                self.assertTrue(self._wait_until(lambda: warm_up.called, 2.0))
+                QTest.qWait(50)
+                warm_up.assert_called_once()
+            finally:
+                window.close()
+
+    @needs_model
+    def test_unknown_words_are_spelled_out_unless_in_the_dictionary(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="lilt-dictionary-") as temp_dir:
+            window = MainWindow(Path(temp_dir) / "preview.wav")
+            window.pronunciations_path.write_text("zzzznotaword = /zˈIz/  # a test word\n", encoding="utf-8")
+            try:
+                window.editor.setPlainText("Zoë said zzzznotaword.")
+                window.generate_button.click()
+                self.assertTrue(self._wait_until(lambda: window.worker is None, 30.0))
+                self.assertEqual(window.status.property("error"), "false", window.status.text())
+                self.assertIn("Spelled out: Zoë", window.status.text())
+                self.assertNotIn("zzzznotaword", window.status.text())
+                self.assertTrue(window.save_button.isEnabled())
+            finally:
+                window._stop_playback()
+                window.player.setSource(QUrl())
+                QTest.qWait(100)
+                window.close()
 
     def _wait_until(self, condition, timeout_seconds: float) -> bool:
         deadline = time.perf_counter() + timeout_seconds

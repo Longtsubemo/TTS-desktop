@@ -8,6 +8,7 @@ import re
 import sys
 import threading
 import time
+import unicodedata
 import wave
 from pathlib import Path
 from typing import Callable
@@ -17,7 +18,7 @@ import onnxruntime as ort
 import spacy
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 VENDOR = Path(__file__).resolve().parent / "vendor"
 MODEL = ROOT / "assets" / "models" / "kokoro-v1.0.onnx"
 VOICES = ROOT / "assets" / "models" / "voices-v1.0.bin"
@@ -41,26 +42,76 @@ ProgressCallback = Callable[[str], None]
 ChunkCallback = Callable[[np.ndarray], None]
 
 
-class StrictOfflineFallback:
-    """Fail clearly on unknown words; never download a fallback model."""
+class SpellOutFallback:
+    """Read words missing from the offline lexicon letter by letter.
+
+    There is no online or eSpeak fallback. The words spelled out during the
+    current render are collected in ``spelled`` so the app can report them.
+    """
+
+    def __init__(self) -> None:
+        self.lexicon = None
+        self.spelled: list[str] = []
 
     def __call__(self, token):
-        raise ValueError(
-            f"No offline pronunciation is available for {token.text!r}. "
-            "This engine does not use an online or eSpeak fallback."
-        )
+        # Spell accented Latin letters as their base letter (Zoë -> Z O E).
+        plain = unicodedata.normalize("NFKD", token.text).encode("ascii", "ignore").decode()
+        phonemes, rating = self.lexicon.get_NNP(plain) if plain else (None, None)
+        if phonemes is None:  # a letter the lexicon cannot spell, e.g. a non-Latin one
+            raise ValueError(
+                f"No offline pronunciation is available for {token.text!r}. "
+                "Add it to your pronunciation dictionary."
+            )
+        self.spelled.append(token.text)
+        return phonemes, rating
+
+
+def load_pronunciations(path: Path) -> dict[str, str]:
+    """Read ``word = respelling`` or ``word = /phonemes/`` lines; ``#`` starts a comment."""
+    if not path.is_file():
+        return {}
+    entries = {}
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        line = line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        word, separator, said = (part.strip() for part in line.partition("="))
+        if not separator or not word or not said:
+            raise ValueError(f"{path.name} line {number}: expected 'word = how to say it'.")
+        entries[word] = said
+    return entries
+
+
+def apply_pronunciations(text: str, pronunciations: dict[str, str]) -> str:
+    """Replace dictionary words (whole words, any case) with their respelling.
+
+    ``/phonemes/`` entries become Misaki's inline ``[word](/phonemes/)`` markup.
+    """
+    for word, said in pronunciations.items():
+        replacement = f"[{word}]({said})" if said.startswith("/") and said.endswith("/") else said
+        text = re.sub(rf"(?<!\w){re.escape(word)}(?!\w)", lambda _m: replacement, text, flags=re.IGNORECASE)
+    return text
 
 
 def chunk_phonemes(phonemes: str, limit: int = MAX_PHONEMES) -> list[str]:
-    """Split a phoneme string into sentence chunks of at most ``limit`` symbols.
+    """Split a phoneme string into chunks of whole sentences, each at most ``limit`` symbols.
 
-    Sentences that are too long are split at clause punctuation, then between
-    words. Joining the chunks with single spaces gives back the input.
+    The first sentence is a chunk of its own so audio starts quickly. Later
+    sentences are packed together, which sounds more natural than rendering
+    each sentence alone. Each chunk is at most twice as long as the one before
+    it: synthesis runs several times faster than real time, so the next chunk
+    is ready before the current one finishes playing. Sentences that are too
+    long are split at clause punctuation, then between words. Joining the
+    chunks with single spaces gives back the input.
     """
     chunks: list[str] = []
     for sentence in _SENTENCE_END.split(" ".join(phonemes.split())):
-        if sentence:
-            chunks.extend(_fit(sentence, limit))
+        for piece in _fit(sentence, limit) if sentence else []:
+            merged = f"{chunks[-1]} {piece}" if len(chunks) > 1 else ""
+            if merged and len(merged) <= min(limit, 2 * len(chunks[-2]) + 1):  # +1: the joining space
+                chunks[-1] = merged
+            else:
+                chunks.append(piece)
     return chunks
 
 
@@ -102,7 +153,9 @@ def _get_g2p():
                 sys.path.insert(0, str(VENDOR))
             from misaki import en  # noqa: PLC0415 - use the bundled English-only subset
 
-            _g2p = en.G2P(trf=False, british=False, fallback=StrictOfflineFallback())
+            fallback = SpellOutFallback()
+            _g2p = en.G2P(trf=False, british=False, fallback=fallback)
+            fallback.lexicon = _g2p.lexicon
         return _g2p
 
 
@@ -158,6 +211,7 @@ def generate_to_wav(
     voices_path: Path = VOICES,
     progress: ProgressCallback | None = None,
     on_chunk: ChunkCallback | None = None,
+    pronunciations: dict[str, str] | None = None,
 ) -> dict[str, object]:
     """Generate mono PCM16 speech locally and return basic render metadata.
 
@@ -186,13 +240,15 @@ def generate_to_wav(
 
     if str(ROOT) not in sys.path:
         sys.path.insert(0, str(ROOT))
-    from engine.poc.text_normalizer import normalize_english_text
+    from engine.text_normalizer import normalize_english_text
 
     report("Preparing pronunciation")
     g2p_started = time.perf_counter()
     g2p = _get_g2p()
-    normalized_text = normalize_english_text(text)
+    g2p.fallback.spelled = []
+    normalized_text = normalize_english_text(apply_pronunciations(text, pronunciations or {}))
     phonemes, _ = g2p(normalized_text)
+    spelled_out = sorted(set(g2p.fallback.spelled), key=normalized_text.find)  # in reading order
     if g2p.unk in phonemes:
         raise ValueError(
             "This text contains a word or expression the offline English engine "
@@ -260,6 +316,7 @@ def generate_to_wav(
         "duration": frame_count / sample_rate,
         "phonemes": len(phonemes),
         "chunks": len(chunks),
+        "spelled_out": spelled_out,
         "g2p_seconds": g2p_elapsed,
         "model_load_seconds": model_loaded - model_started,
         "synthesis_seconds": generated - model_loaded,

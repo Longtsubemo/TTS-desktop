@@ -11,8 +11,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from engine.poc import generate_misaki
-from engine.poc.generate_misaki import MODEL, VOICES, generate_to_wav, load_session, warm_up
+from engine import generate_misaki
+from engine.generate_misaki import MODEL, VOICES, generate_to_wav, load_session, warm_up
 
 
 @unittest.skipUnless(MODEL.is_file() and VOICES.is_file(), "needs the local Kokoro model and voice pack")
