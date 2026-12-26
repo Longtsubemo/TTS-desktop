@@ -1,5 +1,7 @@
 # Lilt
 
+**[Try Lilt in your browser](https://portfolio-ce1.pages.dev/lilt/)**: a slower web version of the desktop app, with nothing to install.
+
 Lilt is an offline Windows text-to-speech desktop prototype. It turns English text into speech (WAV, MP3 or FLAC) using a local Kokoro ONNX model and a vendored English-only Misaki pronunciation component. Text processing and speech generation run on the user's computer; the app has no account, hosted API, or telemetry path.
 
 > **Status:** development prototype. The portable folder and the installer build and pass an offline inference check on the development PC and in GitHub Actions (windows-latest). It has not yet been verified on a clean Windows machine, and it is not ready for paid distribution.
